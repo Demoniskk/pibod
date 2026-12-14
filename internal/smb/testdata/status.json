@@ -1,0 +1,15 @@
+{"timestamp": "2026-12-14T21:00:00.000000+0100", "version": "4.22.11-Debian", "smb_conf": "/etc/samba/smb.conf",
+ "sessions": {
+  "3221225472": {"session_id": "3221225472", "server_id": {"pid": "4242", "task_id": "0", "vnn": "4294967295", "unique_id": "1"}, "uid": 985, "gid": 984, "username": "alice", "groupname": "pibod-share", "creation_time": "2026-12-14T20:59:00", "expiration_time": "30828-09-14T04:48:05", "auth_time": "2026-12-14T20:59:00", "remote_machine": "192.168.0.20", "hostname": "ipv4:192.168.0.20:51234", "session_dialect": "SMB3_11", "client_guid": "x", "encryption": {"cipher": "AES-128-GCM", "degree": "partial"}, "signing": {"cipher": "AES-128-GMAC", "degree": "partial"}, "channels": {}},
+  "1": {"session_id": "1", "server_id": {"pid": "4300"}, "username": "nobody", "remote_machine": "192.168.0.30", "session_dialect": "SMB3_00", "encryption": {"cipher": "", "degree": "none"}}
+ },
+ "tcons": {
+  "1": {"service": "Media", "server_id": {"pid": "4242"}, "tcon_id": "1", "session_id": "3221225472", "machine": "192.168.0.20", "connected_at": "2026-12-14T20:59:01"},
+  "2": {"service": "Family", "server_id": {"pid": "4242"}, "tcon_id": "2", "session_id": "3221225472", "machine": "192.168.0.20"},
+  "3": {"service": "Media", "server_id": {"pid": "4300"}, "tcon_id": "3", "session_id": "1", "machine": "192.168.0.30"}
+ },
+ "open_files": {
+  "/mnt/data/Media/Movies/a.mkv": {"service_path": "/mnt/data/Media", "filename": "Movies/a.mkv", "fileid": {}, "num_pending_deletes": 0,
+   "opens": {"4242/1": {"server_id": {"pid": "4242"}, "uid": 985, "share_file_id": "1", "opened_at": "2026-12-14T20:59:05"}}}
+ }
+}

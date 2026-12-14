@@ -27,6 +27,7 @@ import (
 	"pibod/internal/disks"
 	"pibod/internal/docker"
 	"pibod/internal/files"
+	"pibod/internal/smb"
 	"pibod/web"
 )
 
@@ -157,11 +158,14 @@ func helper(cfgPath string, args []string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("helper must run as root")
 	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "smb-") {
+		return smb.RunHelper(cfg.DataRoots, args, os.Stdin)
+	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "system-") {
-		cfg, err := config.Load(cfgPath)
-		if err != nil {
-			return err
-		}
 		uuids := map[string]string{}
 		if devs, err := disks.List(context.Background()); err == nil {
 			var walk func([]disks.Device)

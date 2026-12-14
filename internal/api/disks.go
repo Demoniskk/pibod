@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os/exec"
@@ -17,10 +18,16 @@ const helperPath = "/usr/local/lib/pibod/pibod-helper"
 // runHelperOut calls the root helper through sudo (allow-listed in deploy/sudoers) and returns
 // its stdout; on failure the error carries the helper's stderr.
 func runHelperOut(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+	return runHelperIO(ctx, timeout, nil, args...)
+}
+
+// runHelperIO is runHelperOut with stdin (JSON settings, passwords: never on the command line).
+func runHelperIO(ctx context.Context, timeout time.Duration, stdin io.Reader, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stderr strings.Builder
 	cmd := exec.CommandContext(ctx, "sudo", append([]string{"-n", helperPath}, args...)...)
+	cmd.Stdin = stdin
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {

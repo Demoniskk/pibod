@@ -18,6 +18,35 @@ type Config struct {
 	DataRoots    []string    `yaml:"data_roots"`
 	PasswordHash string      `yaml:"password_hash"`
 	BackupJobs   []BackupJob `yaml:"backup_jobs,omitempty"`
+	SMB          SMB         `yaml:"smb"`
+}
+
+// SMB is the source of truth for the generated Samba files.
+type SMB struct {
+	Enabled    bool      `yaml:"enabled" json:"enabled"`
+	ServerName string    `yaml:"server_name" json:"server_name"`
+	Workgroup  string    `yaml:"workgroup" json:"workgroup"`
+	Guest      bool      `yaml:"guest" json:"guest"` // guest support (map to guest = Bad User)
+	MacOS      bool      `yaml:"macos" json:"macos"` // vfs fruit + streams_xattr
+	Shares     []Share   `yaml:"shares" json:"shares"`
+	Users      []SMBUser `yaml:"users" json:"users"` // users PiBod created; passwords live in Samba only
+}
+
+type Share struct {
+	Name       string            `yaml:"name" json:"name"`
+	Path       string            `yaml:"path" json:"path"`
+	Comment    string            `yaml:"comment,omitempty" json:"comment"`
+	Browseable bool              `yaml:"browseable" json:"browseable"`
+	Access     string            `yaml:"access" json:"access"` // guest or password
+	GuestOnly  bool              `yaml:"guest_only,omitempty" json:"guest_only"`
+	GuestWrite bool              `yaml:"guest_write,omitempty" json:"guest_write"`
+	Users      map[string]string `yaml:"users,omitempty" json:"users"` // user -> "r" or "rw"
+	Recycle    bool              `yaml:"recycle,omitempty" json:"recycle"`
+}
+
+type SMBUser struct {
+	Name    string `yaml:"name" json:"name"`
+	Enabled bool   `yaml:"enabled" json:"enabled"`
 }
 
 // BackupJob is one restic job. Password and Env are secrets: config.yaml is 0660 root:pibod.

@@ -75,6 +75,8 @@ echo "== users: pibod (service), pibod-share (owner of shared files)"
 id pibod >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin pibod
 usermod -aG docker,video pibod
 id pibod-share >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin pibod-share
+# the file browser manages share folders too (they're group-writable pibod-share)
+usermod -aG pibod-share pibod
 chown pibod:pibod "$DATA/stacks" "$DATA/backups" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache" "$DATA/pibod/docker-config"
 
 echo "== config dir (setgid so rewritten config keeps group pibod)"

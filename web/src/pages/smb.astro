@@ -1,0 +1,224 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="SMB">
+  <h1 style="margin-top:0">SMB file sharing</h1>
+  <p id="err" class="error" role="alert"></p>
+
+  <h2>Connected now</h2>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto">
+    <table><thead><tr><th>User</th><th>Computer</th><th>Shares</th><th>Protocol</th><th></th></tr></thead><tbody id="sessions"></tbody></table>
+    <details style="padding:.4rem"><summary class="muted">Open files (<span id="nfiles">0</span>)</summary><ul id="files" class="muted"></ul></details>
+  </div>
+
+  <h2>Shares <button id="newshare" class="primary" style="float:right">New share</button></h2>
+  <div id="shares" class="stack"></div>
+
+  <h2>Users <button id="newuser" style="float:right">Add user</button></h2>
+  <p class="muted" style="margin-top:0">SMB users can only connect to shares; they can never log in to this dashboard or the Pi.</p>
+  <div class="card" style="padding:0 .5rem"><table><tbody id="users"></tbody></table></div>
+
+  <h2>Settings</h2>
+  <form id="global" class="card stack">
+    <label class="check"><input type="checkbox" name="enabled" /> SMB enabled (Samba running)</label>
+    <div class="row"><div><label>Server name</label><input name="server_name" maxlength="15" required /></div>
+      <div><label>Workgroup</label><input name="workgroup" maxlength="15" required /></div></div>
+    <label class="check"><input type="checkbox" name="guest" /> Allow guest access (no password). If off, every share needs a password.</label>
+    <label class="check"><input type="checkbox" name="macos" /> macOS compatibility (Time Machine-friendly metadata)</label>
+    <p class="muted" style="margin:0">SMB1 is never allowed (minimum protocol SMB2).</p>
+    <div class="row"><button class="primary">Save settings</button><span id="gmsg" class="muted"></span></div>
+  </form>
+
+  <dialog id="sharedlg" style="max-width:600px">
+    <form id="shareform" class="stack" method="dialog">
+      <h2 style="margin:0" id="sharetitle">Share</h2>
+      <div class="row"><div style="flex:1"><label>Name</label><input name="name" required maxlength="80" /></div>
+        <label class="check" style="margin-top:1.4rem"><input type="checkbox" name="browseable" checked /> Visible in network browser</label></div>
+      <div><label>Folder</label><input name="path" required />
+        <div class="muted" style="font-size:.85rem;margin-top:.3rem">Pick: <span id="pickcrumb"></span></div>
+        <div id="pick" style="max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:.3rem"></div></div>
+      <div><label>Comment</label><input name="comment" maxlength="120" /></div>
+      <fieldset class="stack" style="border:1px solid var(--line);border-radius:8px">
+        <legend>Access</legend>
+        <label class="check"><input type="radio" name="access" value="guest" /> Guest (no password)</label>
+        <div id="guestopts" style="padding-left:1.5rem" class="stack">
+          <label class="check"><input type="checkbox" name="guest_only" /> Guest only (ignore user logins)</label>
+          <label class="check"><input type="checkbox" name="guest_write" /> Allow guests to write</label>
+          <p id="guestwarn" class="error" style="margin:0" hidden>⚠ Anyone on your network can change or delete these files.</p>
+        </div>
+        <label class="check"><input type="radio" name="access" value="password" /> Password (selected users only)</label>
+        <div id="useropts" style="padding-left:1.5rem"></div>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="recycle" /> Recycle bin (deleted files go to .recycle in the share)</label>
+      <p id="shareerr" class="error" style="margin:0"></p>
+      <div class="row"><button class="primary" id="sharesave">Save</button><button value="cancel" formnovalidate>Cancel</button></div>
+    </form>
+  </dialog>
+</Layout>
+<script>
+  import { api } from '../lib/api';
+  import { esc } from '../lib/format';
+
+  type Share = { name: string; path: string; comment: string; browseable: boolean; access: string; guest_only: boolean; guest_write: boolean; users: Record<string, string> | null; recycle: boolean };
+  type Settings = { enabled: boolean; server_name: string; workgroup: string; guest: boolean; macos: boolean; shares: Share[]; users: { name: string; enabled: boolean }[] };
+  const $ = (id: string) => document.getElementById(id)!;
+  const err = $('err');
+  let s: Settings;
+  let roots: string[] = [];
+
+  async function load() {
+    try {
+      const r = await api<{ settings: Settings; data_roots: string[] }>('/api/smb');
+      s = r.settings; roots = r.data_roots;
+      const g = $('global') as HTMLFormElement;
+      (g.elements.namedItem('enabled') as HTMLInputElement).checked = s.enabled;
+      (g.elements.namedItem('server_name') as HTMLInputElement).value = s.server_name;
+      (g.elements.namedItem('workgroup') as HTMLInputElement).value = s.workgroup;
+      (g.elements.namedItem('guest') as HTMLInputElement).checked = s.guest;
+      (g.elements.namedItem('macos') as HTMLInputElement).checked = s.macos;
+      $('shares').innerHTML = s.shares.map((sh, i) => {
+        const who = sh.access === 'guest' ? `Guests${sh.guest_write ? ' can write' : ', read only'}` :
+          Object.entries(sh.users ?? {}).map(([u, p]) => `${u} (${p === 'rw' ? 'read & write' : 'read'})`).join(', ');
+        return `<section class="card"><div class="row spread">
+          <div><strong>\\\\${esc(s.server_name)}\\${esc(sh.name)}</strong> <span class="muted">${esc(sh.path)}</span></div>
+          <div class="row"><button data-a="edit" data-i="${i}">Edit</button><button data-a="perms" data-i="${i}">Fix permissions…</button><button data-a="del" data-i="${i}" class="danger">Delete</button></div></div>
+          <div class="${sh.access === 'guest' && sh.guest_write ? 'error' : 'muted'}">${esc(who)}${sh.access === 'guest' && sh.guest_write ? ' ⚠ anyone on your network can change or delete these files' : ''}</div>
+          <div class="muted" style="font-size:.85rem">${[sh.comment, sh.browseable ? '' : 'hidden', sh.recycle ? 'recycle bin' : ''].filter(Boolean).map(esc).join(' · ')}</div></section>`;
+      }).join('') || '<p class="muted">No shares yet.</p>';
+      $('users').innerHTML = s.users.map((u) => `<tr><td><strong>${esc(u.name)}</strong> ${u.enabled ? '' : '<span class="tag">disabled</span>'}</td>
+        <td style="text-align:right;white-space:nowrap"><button data-a="pw" data-u="${esc(u.name)}">Set password</button>
+        <button data-a="toggle" data-u="${esc(u.name)}" data-on="${u.enabled ? '0' : '1'}">${u.enabled ? 'Disable' : 'Enable'}</button>
+        <button data-a="deluser" data-u="${esc(u.name)}" class="danger">Delete</button></td></tr>`).join('') || '<tr><td class="muted">No users yet.</td></tr>';
+    } catch (e) { err.textContent = (e as Error).message; }
+  }
+
+  async function loadStatus() {
+    try {
+      const st = await api<{ sessions: { pid: number; user: string; machine: string; protocol: string; shares: string[] | null }[]; files: { share: string; name: string }[] }>('/api/smb/status');
+      $('sessions').innerHTML = st.sessions.map((x) => `<tr><td>${esc(x.user)}</td><td>${esc(x.machine)}</td><td>${esc((x.shares ?? []).join(', '))}</td><td class="muted">${esc(x.protocol)}</td>
+        <td><button data-pid="${x.pid}">Disconnect</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nobody connected</td></tr>';
+      $('nfiles').textContent = String(st.files.length);
+      $('files').innerHTML = st.files.map((f) => `<li>${esc(f.share)}/${esc(f.name)}</li>`).join('');
+    } catch (e) { $('sessions').innerHTML = `<tr><td colspan="5" class="muted">${esc((e as Error).message)}</td></tr>`; }
+  }
+  $('sessions').addEventListener('click', async (e) => {
+    const pid = (e.target as HTMLElement).dataset.pid;
+    if (!pid || !confirm('Disconnect this session? Unsaved work on that computer may be lost.')) return;
+    try { await api('/api/smb/kill', { method: 'POST', body: { pid: Number(pid) } }); } catch (ex) { err.textContent = (ex as Error).message; }
+    loadStatus();
+  });
+
+  $('global').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = e.target as HTMLFormElement;
+    const v = (n: string) => g.elements.namedItem(n) as HTMLInputElement;
+    $('gmsg').textContent = 'Applying…';
+    try {
+      await api('/api/smb/settings', { method: 'PUT', body: { enabled: v('enabled').checked, server_name: v('server_name').value, workgroup: v('workgroup').value, guest: v('guest').checked, macos: v('macos').checked } });
+      $('gmsg').textContent = 'Saved and applied';
+    } catch (ex) { $('gmsg').textContent = ''; err.textContent = (ex as Error).message; }
+    load();
+  });
+
+  // share dialog
+  const form = $('shareform') as HTMLFormElement;
+  const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  let editing: string | null = null;
+  async function pick(dir: string) {
+    f('path').value = dir;
+    $('pickcrumb').textContent = dir;
+    try {
+      const entries = await api<{ name: string; dir: boolean }[]>(`/api/files/list?path=${encodeURIComponent(dir)}`);
+      const up = roots.includes(dir) ? '' : `<div><a href="#" data-d="${esc(dir.slice(0, dir.lastIndexOf('/')))}">..</a></div>`;
+      $('pick').innerHTML = up + entries.filter((x) => x.dir).map((x) => `<div><a href="#" data-d="${esc(dir + '/' + x.name)}">📁 ${esc(x.name)}</a></div>`).join('');
+    } catch (e) { $('pick').innerHTML = `<span class="error">${esc((e as Error).message)}</span>`; }
+  }
+  $('pick').addEventListener('click', (e) => { const d = (e.target as HTMLElement).dataset.d; if (d) { e.preventDefault(); pick(d); } });
+  function syncAccess() {
+    const guest = (form.querySelector('input[name=access]:checked') as HTMLInputElement | null)?.value === 'guest';
+    $('guestopts').hidden = !guest; $('useropts').hidden = guest;
+    $('guestwarn').hidden = !(guest && f('guest_write').checked);
+  }
+  form.addEventListener('change', syncAccess);
+  function openShare(sh: Share | null) {
+    editing = sh?.name ?? null;
+    form.reset();
+    $('shareerr').textContent = '';
+    $('sharetitle').textContent = sh ? `Edit ${sh.name}` : 'New share';
+    f('name').value = sh?.name ?? ''; f('comment').value = sh?.comment ?? '';
+    f('browseable').checked = sh?.browseable ?? true; f('guest_only').checked = !!sh?.guest_only; f('guest_write').checked = !!sh?.guest_write; f('recycle').checked = !!sh?.recycle;
+    const access = sh?.access ?? (s.guest ? 'guest' : 'password');
+    (form.querySelector(`input[name=access][value=${access}]`) as HTMLInputElement).checked = true;
+    (form.querySelector('input[name=access][value=guest]') as HTMLInputElement).disabled = !s.guest;
+    $('useropts').innerHTML = s.users.map((u) => `<div class="row"><span style="min-width:8rem">${esc(u.name)}</span>
+      <select data-user="${esc(u.name)}"><option value="">no access</option><option value="r">read</option><option value="rw">read & write</option></select></div>`).join('')
+      || '<p class="muted">Add a user first (Users section).</p>';
+    for (const [u, p] of Object.entries(sh?.users ?? {})) { const sel = $('useropts').querySelector(`select[data-user="${CSS.escape(u)}"]`) as HTMLSelectElement | null; if (sel) sel.value = p; }
+    syncAccess();
+    pick(sh?.path ?? roots[0]);
+    ($('sharedlg') as HTMLDialogElement).showModal();
+  }
+  $('newshare').addEventListener('click', () => openShare(null));
+  $('sharesave').addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const access = (form.querySelector('input[name=access]:checked') as HTMLInputElement).value;
+    const users: Record<string, string> = {};
+    $('useropts').querySelectorAll('select').forEach((sel) => { if (sel.value) users[sel.dataset.user!] = sel.value; });
+    const body = { name: f('name').value.trim(), path: f('path').value.trim(), comment: f('comment').value.trim(), browseable: f('browseable').checked,
+      access, guest_only: f('guest_only').checked, guest_write: f('guest_write').checked, users: access === 'password' ? users : {}, recycle: f('recycle').checked };
+    if (access === 'guest' && body.guest_write && !confirm('Anyone on your network will be able to change or delete files in this share. Continue?')) return;
+    try {
+      await api(editing ? `/api/smb/shares/${encodeURIComponent(editing)}` : '/api/smb/shares', { method: editing ? 'PUT' : 'POST', body });
+      ($('sharedlg') as HTMLDialogElement).close();
+      load();
+    } catch (ex) { $('shareerr').textContent = (ex as Error).message; }
+  });
+
+  $('shares').addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.a) return;
+    const sh = s.shares[Number(b.dataset.i)];
+    try {
+      if (b.dataset.a === 'edit') return openShare(sh);
+      if (b.dataset.a === 'del') {
+        if (!confirm(`Stop sharing “${sh.name}”? The files stay where they are.`)) return;
+        await api(`/api/smb/shares/${encodeURIComponent(sh.name)}`, { method: 'DELETE' });
+      }
+      if (b.dataset.a === 'perms') {
+        if (!confirm(`Give every file and folder in ${sh.path} to the share user (pibod-share) and make it group-writable?\n\nThis changes ownership and permissions only, never file contents, but it can take a while on large folders and can't be undone automatically.`)) return;
+        b.disabled = true; b.textContent = 'Fixing…';
+        await api('/api/smb/fixperms', { method: 'POST', body: { path: sh.path, confirm: true } });
+        alert('Done: SMB users and the file browser can now write there (if the share allows it).');
+      }
+    } catch (ex) { err.textContent = (ex as Error).message; }
+    load();
+  });
+
+  $('newuser').addEventListener('click', async () => {
+    const name = prompt('User name (lowercase letters, digits, - and _)');
+    if (!name) return;
+    const password = prompt(`Password for ${name} (at least 8 characters)`);
+    if (!password) return;
+    try { await api('/api/smb/users', { method: 'POST', body: { name, password } }); } catch (ex) { err.textContent = (ex as Error).message; }
+    load();
+  });
+  $('users').addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.a) return;
+    const u = b.dataset.u!;
+    try {
+      if (b.dataset.a === 'pw') {
+        const password = prompt(`New password for ${u} (at least 8 characters)`);
+        if (password) await api(`/api/smb/users/${u}/password`, { method: 'POST', body: { password } });
+      }
+      if (b.dataset.a === 'toggle') await api(`/api/smb/users/${u}/enabled`, { method: 'POST', body: { enabled: b.dataset.on === '1' } });
+      if (b.dataset.a === 'deluser' && confirm(`Delete SMB user ${u}?`)) await api(`/api/smb/users/${u}`, { method: 'DELETE' });
+    } catch (ex) { err.textContent = (ex as Error).message; }
+    load();
+  });
+
+  await load();
+  loadStatus();
+  setInterval(loadStatus, 10000);
+</script>

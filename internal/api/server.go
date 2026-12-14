@@ -65,6 +65,9 @@ func New(auth *Auth, d Deps) http.Handler {
 	if d.Runner != nil {
 		backupsAPI{d.CfgPath, d.Runner, d.SystemDir}.routes(authed)
 	}
+	if d.CfgPath != "" {
+		smbAPI{d.CfgPath}.routes(authed)
+	}
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
