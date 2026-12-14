@@ -11,6 +11,7 @@ import (
 
 	"pibod/internal/compose"
 	"pibod/internal/docker"
+	"pibod/internal/files"
 )
 
 var Version = "dev"
@@ -22,6 +23,7 @@ type Deps struct {
 	Static fs.FS
 	Docker *docker.Docker
 	Stacks *compose.Stacks
+	Files  *files.FS
 }
 
 func New(auth *Auth, d Deps) http.Handler {
@@ -51,6 +53,9 @@ func New(auth *Auth, d Deps) http.Handler {
 	authed.HandleFunc("DELETE /api/stacks/{name}", sa.delete)
 	authed.HandleFunc("POST /api/stacks/{name}/rename", sa.rename)
 	authed.HandleFunc("POST /api/stacks/{name}/{action}", sa.run)
+	if d.Files != nil {
+		filesAPI{d.Files}.routes(authed)
+	}
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

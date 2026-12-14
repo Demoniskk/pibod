@@ -1,0 +1,214 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Files">
+  <div class="row spread">
+    <nav id="crumbs" class="row" aria-label="Breadcrumbs" style="gap:.3rem"></nav>
+    <div class="row">
+      <button id="mkdir">New folder</button>
+      <label class="primary" style="cursor:pointer"><span class="btnlike">Upload</span><input type="file" id="upload" multiple hidden /></label>
+    </div>
+  </div>
+  <p id="err" class="error" role="alert"></p>
+  <div id="uploads" class="stack"></div>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto;margin-top:.6rem" id="drop">
+    <table>
+      <thead><tr>
+        <th><a href="#" data-sort="name">Name</a></th>
+        <th class="num"><a href="#" data-sort="size">Size</a></th>
+        <th><a href="#" data-sort="mtime">Modified</a></th><th></th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <dialog id="pv" style="max-width:min(900px,95vw)">
+    <div class="row spread"><strong id="pvname"></strong><button id="pvclose">Close</button></div>
+    <div id="pvbody" style="margin-top:.6rem"></div>
+  </dialog>
+</Layout>
+<style>
+  .btnlike { display: inline-block; background: var(--accent); color: #fff; border-radius: 8px; padding: .4rem .8rem; }
+  #rows td:first-child a { color: var(--fg); }
+  #drop.over { outline: 2px dashed var(--accent); }
+</style>
+<script>
+  import { api } from '../lib/api';
+  import { bytes, esc } from '../lib/format';
+
+  type Entry = { name: string; dir: boolean; size: number; mtime: string; symlink?: boolean; broken?: boolean };
+  const $ = (id: string) => document.getElementById(id)!;
+  const err = $('err');
+  const csrf = () => sessionStorage.getItem('csrf') ?? '';
+  let roots: string[] = [];
+  let cwd = '';
+  let entries: Entry[] = [];
+  let sort: { key: 'name' | 'size' | 'mtime'; dir: 1 | -1 } = { key: 'name', dir: 1 };
+
+  const join = (dir: string, name: string) => `${dir.replace(/\/$/, '')}/${name}`;
+  const q = (p: string) => encodeURIComponent(p);
+  const imageExt = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+
+  function crumbs() {
+    const root = roots.find((r) => cwd === r || cwd.startsWith(r + '/')) ?? roots[0];
+    const parts = cwd.slice(root.length).split('/').filter(Boolean);
+    let acc = root;
+    const links = [`<a href="#${q(root)}">${esc(root)}</a>`];
+    for (const p of parts) { acc = join(acc, p); links.push(`<span class="muted">/</span><a href="#${q(acc)}">${esc(p)}</a>`); }
+    $('crumbs').innerHTML = links.join('');
+  }
+
+  function render() {
+    const s = [...entries].sort((a, b) => {
+      if (a.dir !== b.dir) return a.dir ? -1 : 1;
+      const v = sort.key === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+        : sort.key === 'size' ? a.size - b.size : Date.parse(a.mtime) - Date.parse(b.mtime);
+      return v * sort.dir;
+    });
+    const up = roots.includes(cwd) ? '' : `<tr><td colspan="4"><a href="#${q(cwd.slice(0, cwd.lastIndexOf('/')))}">..</a></td></tr>`;
+    $('rows').innerHTML = up + s.map((e, i) => {
+      const p = join(cwd, e.name);
+      const name = e.broken ? `<span class="muted" title="Link points outside the allowed folders">${esc(e.name)} ⚠</span>`
+        : e.dir ? `<a href="#${q(p)}">📁 ${esc(e.name)}</a>` : `<a href="#" data-a="open" data-i="${i}">${esc(e.name)}</a>`;
+      return `<tr data-i="${i}"><td>${name}${e.symlink ? ' <span class="tag">link</span>' : ''}</td>
+        <td class="num">${e.dir ? '' : bytes(e.size)}</td>
+        <td class="muted">${e.mtime && !e.mtime.startsWith('0001') ? new Date(e.mtime).toLocaleString() : ''}</td>
+        <td style="white-space:nowrap;text-align:right">
+          ${e.dir || e.broken ? '' : `<a href="/api/files/download?path=${q(p)}" download>Download</a>`}
+          <button data-a="rename" data-i="${i}">Rename</button>
+          <button data-a="move" data-i="${i}">Move</button>
+          <button data-a="delete" data-i="${i}" class="danger">Delete</button>
+        </td></tr>`;
+    }).join('');
+    sortedView = s;
+    if (!entries.length) $('rows').innerHTML = up + '<tr><td colspan="4" class="muted">Empty folder</td></tr>';
+  }
+  let sortedView: Entry[] = [];
+
+  async function load() {
+    err.textContent = '';
+    crumbs();
+    try { entries = await api<Entry[]>(`/api/files/list?path=${q(cwd)}`); render(); }
+    catch (e) { err.textContent = (e as Error).message; entries = []; render(); }
+  }
+
+  function go() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    cwd = h && roots.some((r) => h === r || h.startsWith(r + '/')) ? h.replace(/\/+$/, '') : roots[0];
+    load();
+  }
+
+  async function openFile(e: Entry) {
+    const p = join(cwd, e.name);
+    const body = $('pvbody');
+    $('pvname').textContent = e.name;
+    body.innerHTML = '';
+    const dlg = $('pv') as HTMLDialogElement;
+    if (imageExt.test(e.name)) {
+      body.innerHTML = `<img src="/api/files/download?inline=1&path=${q(p)}" alt="${esc(e.name)}" style="max-width:100%;max-height:75vh" />`;
+      return dlg.showModal();
+    }
+    try {
+      const { content } = await api<{ content: string }>(`/api/files/text?path=${q(p)}`);
+      body.innerHTML = `<textarea id="pvtext" spellcheck="false" style="width:100%;height:60vh;font-family:ui-monospace,monospace;font-size:.85rem;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:8px;padding:.5rem"></textarea>
+        <div class="row" style="margin-top:.5rem"><button class="primary" id="pvsave">Save</button><span id="pvmsg" class="muted"></span></div>`;
+      ($('pvtext') as HTMLTextAreaElement).value = content;
+      $('pvsave').addEventListener('click', async () => {
+        try { await api('/api/files/text', { method: 'PUT', body: { path: p, content: ($('pvtext') as HTMLTextAreaElement).value } }); $('pvmsg').textContent = 'Saved'; load(); }
+        catch (ex) { $('pvmsg').textContent = (ex as Error).message; }
+      });
+    } catch {
+      body.innerHTML = `<p class="muted">No preview for this file.</p><a href="/api/files/download?path=${q(p)}" download>Download</a>`;
+    }
+    dlg.showModal();
+  }
+  $('pvclose').addEventListener('click', () => ($('pv') as HTMLDialogElement).close());
+
+  $('rows').addEventListener('click', async (ev) => {
+    const el = (ev.target as HTMLElement).closest('[data-a]') as HTMLElement | null;
+    if (!el) return;
+    ev.preventDefault();
+    const e = sortedView[Number(el.dataset.i)];
+    const p = join(cwd, e.name);
+    try {
+      switch (el.dataset.a) {
+        case 'open': return openFile(e);
+        case 'rename': {
+          const name = prompt('New name', e.name);
+          if (name && name !== e.name) await api('/api/files/rename', { method: 'POST', body: { path: p, name } });
+          break;
+        }
+        case 'move': {
+          const dest = prompt('Move to folder (full path)', cwd);
+          if (dest && dest !== cwd) await api('/api/files/move', { method: 'POST', body: { path: p, dest } });
+          break;
+        }
+        case 'delete':
+          if (!confirm(`Delete ${e.dir ? 'the folder' : ''} “${e.name}”${e.dir ? ' and everything in it' : ''}? This can't be undone.`)) return;
+          await api('/api/files/delete', { method: 'POST', body: { path: p, confirm: true } });
+          break;
+      }
+    } catch (ex) { err.textContent = (ex as Error).message; }
+    load();
+  });
+
+  document.querySelector('thead')!.addEventListener('click', (ev) => {
+    const k = (ev.target as HTMLElement).dataset.sort as typeof sort.key | undefined;
+    if (!k) return;
+    ev.preventDefault();
+    sort = { key: k, dir: sort.key === k ? (-sort.dir as 1 | -1) : 1 };
+    render();
+  });
+
+  $('mkdir').addEventListener('click', async () => {
+    const name = prompt('Folder name');
+    if (!name) return;
+    try { await api('/api/files/mkdir', { method: 'POST', body: { path: cwd, name } }); } catch (ex) { err.textContent = (ex as Error).message; }
+    load();
+  });
+
+  // Uploads: raw streamed body per file, one at a time, with a progress bar.
+  let active = 0;
+  function uploadOne(file: File, dir: string, overwrite: boolean): Promise<number> {
+    active++;
+    const row = document.createElement('div');
+    row.className = 'card';
+    row.innerHTML = `<div class="row spread"><span>${esc(file.name)}</span><span class="muted">${bytes(file.size)}</span></div><div class="bar"><span style="width:0"></span></div>`;
+    $('uploads').append(row);
+    const bar = row.querySelector('.bar > span') as HTMLElement;
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/files/upload?path=${q(dir)}&name=${q(file.name)}${overwrite ? '&overwrite=1' : ''}`);
+      xhr.setRequestHeader('X-CSRF-Token', csrf());
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) bar.style.width = `${(100 * e.loaded) / e.total}%`; };
+      xhr.onloadend = () => {
+        if (xhr.status === 200) row.remove();
+        else row.insertAdjacentHTML('beforeend', `<div class="error">${esc(JSON.parse(xhr.responseText || '{}').error ?? 'upload failed')}</div>`);
+        active--;
+        resolve(xhr.status);
+      };
+      xhr.send(file);
+    });
+  }
+  async function uploadAll(list: FileList | File[]) {
+    const dir = cwd;
+    for (const f of Array.from(list)) {
+      const exists = entries.some((e) => e.name === f.name);
+      if (exists && !confirm(`“${f.name}” already exists. Replace it?`)) continue;
+      await uploadOne(f, dir, exists);
+      if (dir === cwd) load();
+    }
+  }
+  $('upload').addEventListener('change', (e) => { const i = e.target as HTMLInputElement; if (i.files) uploadAll(i.files); i.value = ''; });
+  const drop = $('drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files.length) uploadAll(e.dataTransfer.files); });
+  window.addEventListener('beforeunload', (e) => { if (active) e.preventDefault(); });
+
+  window.addEventListener('hashchange', go);
+  roots = await api<string[]>('/api/files/roots');
+  if (!roots.length) err.textContent = 'No data folders configured.';
+  else go();
+</script>
