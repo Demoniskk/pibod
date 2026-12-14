@@ -72,6 +72,7 @@ Shares, stacks, backup jobs and SMB users come back; SMB users keep their passwo
 | Can't write to a share | The share needs *write* for that user/guest, and the folder needs **Fix permissions…** |
 | Throttling warning on Overview | Power supply too weak or Pi too hot |
 | Docker/Samba won't start | Data disk not mounted: `findmnt /mnt/data` |
+| SMB stuck around 50 MB/s from Windows 11 (Pi 4) | Windows requires SMB signing, and the Pi 4 has no AES instructions, so signing runs in software on one core. On a trusted LAN: admin PowerShell `Set-SmbClientConfiguration -RequireSecuritySignature $false -Force`, then reconnect. A Pi 5 has AES instructions, so it keeps full speed with signing on. |
 
 ## Security model
 
