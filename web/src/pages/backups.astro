@@ -32,7 +32,7 @@ import Layout from '../layouts/Layout.astro';
       <div class="row"><div style="flex:1"><label>ID</label><input name="id" required pattern="[a-z0-9][a-z0-9\-]*" placeholder="media" /></div>
         <div style="flex:2"><label>Name</label><input name="name" placeholder="Media to USB disk" /></div></div>
       <div><label>Folders (one per line, inside the data folders)</label><textarea name="sources" rows="3" placeholder="/mnt/data/Media"></textarea></div>
-      <div><label>Docker volumes (one per line)</label><textarea name="volumes" rows="2" list="vols"></textarea><div class="muted" id="volhint" style="font-size:.8rem"></div></div>
+      <div><label>Docker volumes (one per line)</label><textarea name="volumes" rows="2"></textarea><div class="muted" id="volhint" style="font-size:.8rem"></div></div>
       <div><label>Database dumps before backup (one per line): <code>postgres CONTAINER [USER]</code>, <code>mysql CONTAINER</code>, <code>sqlite CONTAINER /path/in/container.db</code></label>
         <textarea name="hooks" rows="2"></textarea></div>
       <div><label>Target repository: a path on another disk, or <code>sftp:</code> / <code>s3:</code> / <code>b2:</code> / <code>rest:</code> URL</label><input name="repo" required placeholder="/mnt/backup/restic" /></div>
@@ -55,7 +55,6 @@ import Layout from '../layouts/Layout.astro';
       <div class="row"><button class="primary" id="jobsave">Save</button><button value="cancel" formnovalidate>Cancel</button></div>
     </form>
   </dialog>
-  <datalist id="vols"></datalist>
 
   <dialog id="snapdlg" style="max-width:min(900px,95vw)">
     <div class="row spread"><h2 style="margin:0">Restore: <span id="snapjob"></span></h2><button id="snapclose">Close</button></div>
@@ -80,6 +79,7 @@ import Layout from '../layouts/Layout.astro';
 <script>
   import { api } from '../lib/api';
   import { bytes, duration, esc } from '../lib/format';
+  import { askPassword } from '../lib/ask';
 
   type Job = {
     id: string; name: string; sources: string[] | null; volumes: string[] | null; repo: string; password: string;
@@ -169,7 +169,6 @@ import Layout from '../layouts/Layout.astro';
       f('stop').value = (j.stop_containers ?? []).join('\n');
     }
     api<string[]>('/api/docker/volumes').then((v) => {
-      $('vols').innerHTML = v.map((x) => `<option value="${esc(x)}">`).join('');
       $('volhint').textContent = v.length ? `Available: ${v.join(', ')}` : 'No Docker volumes yet';
     }).catch(() => {});
     ($('jobdlg') as HTMLDialogElement).showModal();
@@ -200,10 +199,9 @@ import Layout from '../layouts/Layout.astro';
   });
 
   // restore browser
-  let rjob = '', rsnap = '', rpath = '/';
+  let rjob = '', rsnap = '';
   const picked = new Set<string>();
   async function browse(path: string) {
-    rpath = path;
     $('snapcrumbs').textContent = path;
     $('snapls').innerHTML = '<tr><td class="muted">Loading…</td></tr>';
     try {
@@ -269,7 +267,7 @@ import Layout from '../layouts/Layout.astro';
     if (!b?.dataset.a) return;
     const name = b.dataset.n!;
     if (b.dataset.a === 'dl') {
-      const pw = prompt('Password to encrypt the download (recommended: it contains secrets). Leave empty for no encryption.');
+      const pw = await askPassword('Password to encrypt the download (recommended: it contains secrets). Leave empty for no encryption.');
       if (pw === null) return;
       const res = await fetch(`/api/backups/system/${name}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': sessionStorage.getItem('csrf') ?? '' }, body: JSON.stringify({ password: pw }) });
       if (!res.ok) { err.textContent = (await res.json()).error; return; }
@@ -309,7 +307,7 @@ import Layout from '../layouts/Layout.astro';
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const pw = file.name.endsWith('.enc') ? prompt('Password for this encrypted backup') ?? '' : '';
+    const pw = file.name.endsWith('.enc') ? (await askPassword('Password for this encrypted backup')) ?? '' : '';
     const res = await fetch('/api/backups/system/upload', { method: 'POST', headers: { 'X-CSRF-Token': sessionStorage.getItem('csrf') ?? '', 'X-Backup-Password': pw }, body: file });
     const data = await res.json();
     if (!res.ok) { err.textContent = data.error; return; }

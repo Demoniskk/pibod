@@ -58,6 +58,7 @@ import Layout from '../layouts/Layout.astro';
 <script>
   import { api } from '../lib/api';
   import { esc } from '../lib/format';
+  import { askPassword } from '../lib/ask';
 
   type Share = { name: string; path: string; comment: string; browseable: boolean; access: string; guest_only: boolean; guest_write: boolean; users: Record<string, string> | null; recycle: boolean };
   type Settings = { enabled: boolean; server_name: string; workgroup: string; guest: boolean; macos: boolean; shares: Share[]; users: { name: string; enabled: boolean }[] };
@@ -198,7 +199,7 @@ import Layout from '../layouts/Layout.astro';
   $('newuser').addEventListener('click', async () => {
     const name = prompt('User name (lowercase letters, digits, - and _)');
     if (!name) return;
-    const password = prompt(`Password for ${name} (at least 8 characters)`);
+    const password = await askPassword(`Password for ${name} (at least 8 characters)`, 8);
     if (!password) return;
     try { await api('/api/smb/users', { method: 'POST', body: { name, password } }); } catch (ex) { err.textContent = (ex as Error).message; }
     load();
@@ -209,7 +210,7 @@ import Layout from '../layouts/Layout.astro';
     const u = b.dataset.u!;
     try {
       if (b.dataset.a === 'pw') {
-        const password = prompt(`New password for ${u} (at least 8 characters)`);
+        const password = await askPassword(`New password for ${u} (at least 8 characters)`, 8);
         if (password) await api(`/api/smb/users/${u}/password`, { method: 'POST', body: { password } });
       }
       if (b.dataset.a === 'toggle') await api(`/api/smb/users/${u}/enabled`, { method: 'POST', body: { enabled: b.dataset.on === '1' } });

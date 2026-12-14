@@ -47,6 +47,13 @@ if ! command -v docker >/dev/null; then
 	apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 
+echo "== Docker and Samba only start with the data disk mounted (never write to the SD card instead)"
+for svc in docker smbd; do
+	mkdir -p "/etc/systemd/system/$svc.service.d"
+	printf '[Unit]\nRequiresMountsFor=%s\n' "$DATA" > "/etc/systemd/system/$svc.service.d/pibod-data.conf"
+done
+systemctl daemon-reload
+
 echo "== Samba, smartmontools, restic (apt, never dietpi-software for Samba)"
 apt-get install -y samba smartmontools restic
 

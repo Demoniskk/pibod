@@ -180,7 +180,20 @@ func helper(cfgPath string, args []string) error {
 			walk(devs)
 		}
 		data := cfg.DataRoot()
-		return backup.RunHelper(backup.Paths{SystemDir: filepath.Join(data, "backups", "system"), StacksDir: filepath.Join(data, "stacks")}, api.Version, uuids, args)
+		if err := backup.RunHelper(backup.Paths{SystemDir: filepath.Join(data, "backups", "system"), StacksDir: filepath.Join(data, "stacks")}, api.Version, uuids, args); err != nil {
+			return err
+		}
+		if args[0] == "system-restore" {
+			// On a fresh SD card the Linux side of SMB users is missing; passdb.tdb already has their passwords.
+			if restored, err := config.Load(cfgPath); err == nil {
+				for _, u := range restored.SMB.Users {
+					if err := smb.RunHelper(restored.DataRoots, []string{"smb-useradd", u.Name}, nil); err != nil {
+						fmt.Println("could not recreate SMB user", u.Name+":", err)
+					}
+				}
+			}
+		}
+		return nil
 	}
 	return disks.RunHelper(args)
 }
