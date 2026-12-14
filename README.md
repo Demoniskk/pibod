@@ -2,7 +2,7 @@
 
 A small, local-only NAS dashboard for a Raspberry Pi running DietPi. One Go binary serves an embedded Astro UI and a JSON API. Samba does the file sharing, Docker runs containers, restic makes backups. PiBod is the glue and the UI. There is no Node runtime, database or reverse proxy on the Pi.
 
-Open it at **http://192.168.0.50/** (or `http://<pi-hostname>/`).
+Open it at `http://<pi-address>/`, using the Pi's IP or hostname.
 
 | Page | What it does |
 |---|---|
@@ -18,15 +18,15 @@ Open it at **http://192.168.0.50/** (or `http://<pi-hostname>/`).
 
 1. **Change the admin password** (on the Pi): `sudo pibod passwd`.
 2. **Reboot once after the first install** (`sudo reboot`): it turns on the kernel's memory accounting, so Docker can show container RAM, and proves the data disk mounts on its own.
-3. **Share a folder:** SMB → **New share** → pick a folder, choose guest or password access. Windows: `\\192.168.0.50\<share>`; macOS: `smb://192.168.0.50/<share>`.
-   Folders that existed before PiBod (like `Media`) are read-only over SMB until you click **Fix permissions…** on the share. That hands every file in it to the `pibod-share` user, so it's your call.
+3. **Share a folder:** SMB → **New share** → pick a folder, choose guest or password access. Windows: `\\<pi-address>\<share>`; macOS: `smb://<pi-address>/<share>`.
+   Folders that existed before PiBod are read-only over SMB until you click **Fix permissions…** on the share. That hands every file in it to the `pibod-share` user, so it's your call.
 4. **Back up your data:** Backups → **New backup job** → pick folders/volumes and a target on a *different* disk or a remote. Write the repository password down somewhere off the Pi.
 
 ## Where things live
 
 ```
-/mnt/data/
-  Media/                    your files (PiBod never formats or wipes this disk)
+/mnt/data/                  data disk (the default path; set with deploy.ps1 -Data)
+  <your folders>/           existing files stay as they are; PiBod never formats or wipes this disk
   stacks/<name>/            compose.yaml, .env, compose.yaml.bak
   docker/                   Docker's data-root (images, containers, volumes)
   backups/system/           nightly system backups, newest 14 kept
@@ -38,14 +38,14 @@ Open it at **http://192.168.0.50/** (or `http://<pi-hostname>/`).
 
 ## Build and deploy (from the Windows PC)
 
-Requirements: Go, Node.js, PowerShell 7 (`pwsh`), OpenSSH, key-based SSH access to `dietpi@192.168.0.50`.
+Requirements: Go, Node.js, PowerShell 7 (`pwsh`), OpenSSH, key-based SSH access to the Pi as a sudo user (DietPi: `dietpi`), and the data disk already mounted (default `/mnt/data`, see step 2 of [Disaster recovery](#disaster-recovery-dead-sd-card)).
 
 ```powershell
 cd web; npm install; cd ..
-pwsh -File deploy.ps1   # builds the UI + arm64 binary, copies it, runs deploy/install.sh on the Pi
+pwsh -File deploy.ps1 -Pi dietpi@<pi-address>   # builds the UI + arm64 binary, copies it, runs deploy/install.sh on the Pi
 ```
 
-Deploy a release: `git checkout v0.10.0; pwsh -File deploy.ps1`.
+Deploy a release: `git checkout <tag>; pwsh -File deploy.ps1 -Pi dietpi@<pi-address>`. Set `$env:PIBOD_PI` to skip `-Pi`; use `-Data /mnt/<disk>` if your data disk is mounted elsewhere.
 
 `deploy/install.sh` is idempotent and holds the whole base setup: DietPi update settings, volatile journald, memory cgroup, Docker (official repo, `data-root` on the data disk), Samba/smartmontools/restic via apt, the `pibod` and `pibod-share` users, config dir, root helper, sudoers, systemd unit. Docker and Samba are set to refuse to start without the data disk, so they never fill the SD card. The script never formats, partitions or mounts disks.
 
@@ -55,9 +55,9 @@ DietPi's automatic updates are off on purpose. To update: Backups → system bac
 
 ## Disaster recovery (dead SD card)
 
-1. Flash DietPi, enable SSH, give the Pi its old IP.
+1. Flash DietPi and enable SSH (giving the Pi its old IP or hostname saves reconfiguring clients).
 2. Mount the data disk: add `UUID=<uuid> /mnt/data ext4 noatime,nofail 0 2` to `/etc/fstab` (`lsblk -f` shows the UUID), then `sudo mount -a`.
-3. `pwsh -File deploy.ps1`, then `sudo pibod passwd`.
+3. `pwsh -File deploy.ps1 -Pi dietpi@<pi-address>`, then `sudo pibod passwd`.
 4. Log in → Backups → **Upload backup…** → pick the newest file from `/mnt/data/backups/system/` (or your PC) → review the changes → **Restore these files**.
 
 Shares, stacks, backup jobs and SMB users come back; SMB users keep their passwords (Samba's `passdb.tdb` is in the backup). Start your stacks again from the Stacks page.
