@@ -1,51 +1,112 @@
 # PiBod
 
-A small, local-only NAS dashboard for a Raspberry Pi running DietPi. One Go binary serves an embedded Astro UI and a JSON API. Samba does the file sharing, Docker runs containers, restic makes backups. PiBod is the glue and the UI.
+A small, local-only NAS dashboard for a Raspberry Pi running DietPi. One Go binary serves an embedded Astro UI and a JSON API. Samba does the file sharing, Docker runs containers, restic makes backups. PiBod is the glue and the UI. There is no Node runtime, database or reverse proxy on the Pi.
 
-**Pages:** Overview (live CPU/RAM/temp/throttling/network, backup status) · Disks (usage, SMART, I/O, mount/unmount/format) · Docker (containers, logs, images) · Stacks (compose editor) · Files (sandboxed browser) · Backups (system + restic) · SMB (shares, users, sessions).
+Open it at **http://192.168.0.50/** (or `http://<pi-hostname>/`).
+
+| Page | What it does |
+|---|---|
+| **Overview** | Live CPU per core, load, RAM/swap, SoC temperature, throttling/undervoltage, network per interface; last backup per job (red when overdue) |
+| **Disks** | Usage, live I/O, SMART health/temperature/hours; mount, unmount, add to fstab, format (data disks only) |
+| **Docker** | Containers with CPU/RAM, start/stop/restart/remove, live logs; images: pull, prune; volumes |
+| **Stacks** | Compose editor (YAML highlighting, validated before save, `.bak` kept); up/down/pull/restart with live output |
+| **Files** | Browse the data disk: upload (large files, progress), download, preview, edit text, rename, move, delete |
+| **Backups** | Nightly system backup (config, stacks, Samba, fstab…); restic jobs for folders and Docker volumes; browse snapshots and restore |
+| **SMB** | Network shares (guest or per-user, read or read/write, recycle bin), SMB users, live sessions |
+
+## First steps
+
+1. **Change the admin password** (on the Pi): `sudo pibod passwd`.
+2. **Reboot once after the first install** (`sudo reboot`): it turns on the kernel's memory accounting, so Docker can show container RAM, and proves the data disk mounts on its own.
+3. **Share a folder:** SMB → **New share** → pick a folder, choose guest or password access. Windows: `\\192.168.0.50\<share>`; macOS: `smb://192.168.0.50/<share>`.
+   Folders that existed before PiBod (like `Media`) are read-only over SMB until you click **Fix permissions…** on the share. That hands every file in it to the `pibod-share` user, so it's your call.
+4. **Back up your data:** Backups → **New backup job** → pick folders/volumes and a target on a *different* disk or a remote. Write the repository password down somewhere off the Pi.
+
+## Where things live
+
+```
+/mnt/data/
+  Media/                    your files (PiBod never formats or wipes this disk)
+  stacks/<name>/            compose.yaml, .env, compose.yaml.bak
+  docker/                   Docker's data-root (images, containers, volumes)
+  backups/system/           nightly system backups, newest 14 kept
+  restore/                  default target for restic restores
+  pibod/                    restic cache, DB dumps, temp files, backup history
+/etc/pibod/config.yaml      PiBod settings (the only thing PiBod writes to the SD card)
+/etc/samba/pibod-*.conf     generated from PiBod's settings; don't edit by hand
+```
 
 ## Build and deploy (from the Windows PC)
 
-Requirements: Go, Node.js, OpenSSH, key-based SSH access to `dietpi@192.168.0.50`.
+Requirements: Go, Node.js, PowerShell 7 (`pwsh`), OpenSSH, key-based SSH access to `dietpi@192.168.0.50`.
 
 ```powershell
 cd web; npm install; cd ..
-.\deploy.ps1          # builds the UI + arm64 binary, copies it, runs deploy/install.sh on the Pi
+pwsh -File deploy.ps1   # builds the UI + arm64 binary, copies it, runs deploy/install.sh on the Pi
 ```
 
-To deploy a release: `git checkout v0.9.0; .\deploy.ps1`.
+Deploy a release: `git checkout v0.10.0; pwsh -File deploy.ps1`.
 
-`deploy/install.sh` is idempotent and holds the whole base setup: DietPi update settings, volatile journald, memory cgroup, Docker (official repo, `data-root` on the data disk), Samba/smartmontools/restic via apt, the `pibod` and `pibod-share` users, config dir, root helper, sudoers, systemd unit. It never formats, partitions or mounts disks.
+`deploy/install.sh` is idempotent and holds the whole base setup: DietPi update settings, volatile journald, memory cgroup, Docker (official repo, `data-root` on the data disk), Samba/smartmontools/restic via apt, the `pibod` and `pibod-share` users, config dir, root helper, sudoers, systemd unit. Docker and Samba are set to refuse to start without the data disk, so they never fill the SD card. The script never formats, partitions or mounts disks.
 
-Then set the admin password on the Pi: `sudo pibod passwd`. Open `http://192.168.0.50:8080`.
+## Updating the Pi
 
-## Disaster recovery
+DietPi's automatic updates are off on purpose. To update: Backups → system backup → **Back up now**, then on the Pi `sudo apt update && sudo apt full-upgrade`, and reboot if the kernel changed.
 
-Fresh SD card with DietPi → mount the data disk (`UUID=… /mnt/data ext4 noatime,nofail 0 2` in fstab) → `.\deploy.ps1` → log in → Backups → **Upload backup…** → pick the latest system backup (from the PC, or from `/mnt/data/backups/system/`) → review the changes → **Restore**. SMB users are recreated and keep their passwords (Samba's `passdb.tdb` is in the backup).
+## Disaster recovery (dead SD card)
 
-Keep a copy of each restic **repository password** outside the Pi. Without it the data backups can't be read.
+1. Flash DietPi, enable SSH, give the Pi its old IP.
+2. Mount the data disk: add `UUID=<uuid> /mnt/data ext4 noatime,nofail 0 2` to `/etc/fstab` (`lsblk -f` shows the UUID), then `sudo mount -a`.
+3. `pwsh -File deploy.ps1`, then `sudo pibod passwd`.
+4. Log in → Backups → **Upload backup…** → pick the newest file from `/mnt/data/backups/system/` (or your PC) → review the changes → **Restore these files**.
+
+Shares, stacks, backup jobs and SMB users come back; SMB users keep their passwords (Samba's `passdb.tdb` is in the backup). Start your stacks again from the Stacks page.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Page doesn't load | `sudo systemctl status pibod`, `journalctl -u pibod -n 50` |
+| Container RAM shows "n/a" | Reboot once after install (memory cgroup) |
+| SMART "unavailable" | Some USB bridges hide SMART; nothing to fix in PiBod |
+| Can't write to a share | The share needs *write* for that user/guest, and the folder needs **Fix permissions…** |
+| Throttling warning on Overview | Power supply too weak or Pi too hot |
+| Docker/Samba won't start | Data disk not mounted: `findmnt /mnt/data` |
 
 ## Security model
 
-- LAN only, port 8080. For remote access use Tailscale/WireGuard; never port-forward.
-- One admin login: Argon2id (128 MiB, t=3, p=2), session cookie `HttpOnly; SameSite=Strict`, CSRF header on every change, 5 logins/min per IP, at most 2 hashes at once. Every API route except login needs a session.
-- The service runs as the unprivileged `pibod` user (in the `docker` group, which is root-equivalent: treat the admin password like a root password).
+- LAN only, port 80, plain HTTP. For remote access use Tailscale/WireGuard; never port-forward.
+- One admin login: Argon2id (128 MiB, t=3, p=2), session cookie `HttpOnly; SameSite=Strict`, CSRF header on every change, 5 logins/min per IP, at most 2 hashes at once. Every API route except login needs a session. SMB users can't log in to the dashboard.
+- The service runs as the unprivileged `pibod` user with one extra capability, `CAP_NET_BIND_SERVICE`, to open port 80. It's in the `docker` group, which is root-equivalent: treat the admin password like a root password.
 - Root work goes through `/usr/local/lib/pibod/pibod-helper` (`pibod helper …`) with fixed subcommands. It validates every argument itself, re-checks the boot disk, generates Samba config from structured settings (raw config text never crosses the sudo boundary), and only touches Linux users marked `pibod-smb`. `deploy/sudoers` allows just this helper, `smartctl -a -j`, and restic (needed to read Docker volumes).
-- The boot device (SD card) is detected at runtime and blocked in the backend and the helper.
+- The boot device (SD card) is detected at runtime and blocked in the backend and the helper. Formatting needs the exact device name typed plus a second confirmation, and a system backup is taken first.
 - The file browser uses `os.Root`, so `../`, absolute paths and symlinks pointing outside the data folders are refused. Downloads are served with a sandbox CSP.
 
 ## Development
 
 ```powershell
 go test ./...                 # parsers, sandboxing, Samba golden files, scheduler, backups
-cd web; npm run dev           # UI on :4321, proxies /api to a local pibod on :8080
+cd web; npm run dev           # UI on :4321, proxies /api to a pibod on localhost:80
 ```
 
 Samba golden files: `go test ./internal/smb -run TestGolden -update`, then review the diff.
+
+```
+cmd/pibod/         entrypoint: serve, passwd, helper, version
+internal/api/      HTTP handlers, auth, SSE
+internal/stats/    CPU, RAM, temps, throttling, network
+internal/disks/    lsblk, SMART, mounts, format (guarded)
+internal/docker/   containers, images, logs, stats
+internal/compose/  stacks, validation, up/down
+internal/files/    sandboxed file browser
+internal/backup/   system backup, restic, scheduler, restore
+internal/smb/      Samba config generation, users, status
+web/               Astro UI (embedded into the binary)
+deploy/            install.sh, systemd unit, sudoers, helper wrapper
+```
 
 ## Known limits
 
 - Symlinks with absolute targets inside the data folders show as broken in the file browser (`os.Root` refuses them). Relative symlinks work.
 - Moving files between two different data disks isn't supported.
-- Existing folders (e.g. `/mnt/data/Media`) stay owned by their current user. Use **Fix permissions…** on a share to hand them to `pibod-share` so SMB users and the file browser can write.
 - restic over SFTP uses root's SSH keys on the Pi.

@@ -96,7 +96,7 @@ func (c *Config) DataRoot() string {
 }
 
 func Load(path string) (*Config, error) {
-	c := &Config{Listen: ":8080"}
+	c := &Config{Listen: ":80"}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil

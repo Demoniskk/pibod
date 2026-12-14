@@ -89,8 +89,10 @@ chown pibod:pibod "$DATA/stacks" "$DATA/backups" "$DATA/backups/system" "$DATA/r
 echo "== config dir (setgid so rewritten config keeps group pibod)"
 install -d -m 2770 -o root -g pibod /etc/pibod
 if [ ! -f /etc/pibod/config.yaml ]; then
-	printf 'listen: ":8080"\ndata_roots:\n  - %s\npassword_hash: ""\n' "$DATA" > /etc/pibod/config.yaml
+	printf 'listen: ":80"\ndata_roots:\n  - %s\npassword_hash: ""\n' "$DATA" > /etc/pibod/config.yaml
 fi
+# v0.9 used :8080; the dashboard now lives on plain http://<pi>/
+sed -i -E 's/^listen: "?:8080"?$/listen: ":80"/' /etc/pibod/config.yaml
 chown root:pibod /etc/pibod/config.yaml
 chmod 0660 /etc/pibod/config.yaml
 

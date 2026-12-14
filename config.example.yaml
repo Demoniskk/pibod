@@ -1,5 +1,5 @@
 # Copy to /etc/pibod/config.yaml. Set the admin password with: sudo pibod passwd
-listen: ":8080"
+listen: ":80"
 # Allowed roots for the file browser, shares and stacks (data disk only).
 data_roots:
   - /mnt/data

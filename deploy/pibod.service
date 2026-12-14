@@ -9,6 +9,8 @@ Group=pibod
 ExecStart=/usr/local/bin/pibod -config /etc/pibod/config.yaml
 Restart=on-failure
 RestartSec=3
+# port 80 without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 # Logs go to journald (volatile); nothing is written to the SD card except the config.
 
 [Install]
