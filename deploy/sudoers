@@ -1,0 +1,3 @@
+# /etc/sudoers.d/pibod — explicit allow-list for the PiBod service. No blanket root.
+# Grows per build step (mount/umount/mkfs/wipefs in step 4, pibod-helper in step 9).
+pibod ALL=(root) NOPASSWD: /usr/sbin/smartctl -a -j *

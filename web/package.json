@@ -1,0 +1,12 @@
+{
+  "name": "pibod-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build"
+  },
+  "dependencies": {
+    "astro": "^7.5.1"
+  }
+}

@@ -1,0 +1,16 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Overview">
+  <h1 style="margin-top:0">Overview</h1>
+  <div class="grid">
+    <div class="card"><div class="muted">Host</div><div id="host">…</div></div>
+    <div class="card"><div class="muted">Version</div><div id="version">…</div></div>
+  </div>
+</Layout>
+<script>
+  import { api } from '../lib/api';
+  const info = await api<{ hostname: string; version: string }>('/api/info');
+  document.getElementById('host')!.textContent = info.hostname;
+  document.getElementById('version')!.textContent = info.version;
+</script>

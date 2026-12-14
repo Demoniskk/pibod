@@ -1,0 +1,33 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Log in" bare>
+  <form id="login" class="card" style="max-width:340px;margin:12vh auto 0;display:grid;gap:.8rem">
+    <h1 style="margin:0;font-size:1.3rem">PiBod</h1>
+    <label for="pw" class="muted">Admin password</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus />
+    <button class="primary" type="submit">Log in</button>
+    <p id="err" class="error" role="alert" style="margin:0"></p>
+  </form>
+</Layout>
+<script>
+  import { api, setCsrf } from '../lib/api';
+  const form = document.getElementById('login') as HTMLFormElement;
+  const err = document.getElementById('err')!;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const button = form.querySelector('button')!;
+    button.disabled = true;
+    try {
+      const pw = (document.getElementById('pw') as HTMLInputElement).value;
+      const res = await api<{ csrf: string }>('/api/login', { method: 'POST', body: { password: pw } });
+      setCsrf(res.csrf);
+      location.href = '/';
+    } catch (ex) {
+      err.textContent = (ex as Error).message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>

@@ -1,0 +1,13 @@
+# build output
+web/dist/*
+!web/dist/.gitkeep
+node_modules/
+web/.astro/
+bin/
+# local config / secrets
+config.yaml
+*.local.*
+.env
+.env.*
+# logs
+*.log

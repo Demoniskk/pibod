@@ -1,0 +1,54 @@
+---
+import '../styles/global.css';
+interface Props { title: string; bare?: boolean }
+const { title, bare = false } = Astro.props;
+const path = Astro.url.pathname;
+const links = [
+  ['/', 'Overview'],
+  ['/disks/', 'Disks'],
+  ['/docker/', 'Docker'],
+  ['/stacks/', 'Stacks'],
+  ['/files/', 'Files'],
+  ['/backups/', 'Backups'],
+  ['/smb/', 'SMB'],
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · PiBod</title>
+    <script is:inline>
+      document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'light';
+    </script>
+  </head>
+  <body>
+    {!bare && (
+      <header>
+        <a class="brand" href="/">PiBod</a>
+        <nav>
+          {links.map(([href, label]) => (
+            <a href={href} aria-current={path === href ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <button id="theme" type="button" aria-label="Toggle dark mode">◐</button>
+        <button id="logout" type="button">Log out</button>
+      </header>
+    )}
+    <main><slot /></main>
+    <script>
+      import { api, ensureSession } from '../lib/api';
+      document.getElementById('theme')?.addEventListener('click', () => {
+        const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+        localStorage.setItem('theme', t);
+      });
+      document.getElementById('logout')?.addEventListener('click', async () => {
+        await api('/api/logout', { method: 'POST' }).catch(() => {});
+        location.href = '/login/';
+      });
+      if (location.pathname !== '/login/') ensureSession().catch(() => {});
+    </script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+[Unit]
+Description=PiBod NAS dashboard
+After=network-online.target docker.service local-fs.target
+Wants=network-online.target
+
+[Service]
+User=pibod
+Group=pibod
+ExecStart=/usr/local/bin/pibod -config /etc/pibod/config.yaml
+Restart=on-failure
+RestartSec=3
+# Logs go to journald (volatile); nothing is written to the SD card except the config.
+
+[Install]
+WantedBy=multi-user.target
