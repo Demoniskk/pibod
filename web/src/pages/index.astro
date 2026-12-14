@@ -37,7 +37,7 @@ import Layout from '../layouts/Layout.astro';
   api<{ hostname: string; version: string }>('/api/info').then((i) => ($('host').textContent = `${i.hostname} · ${i.version}`));
 
   function render(s: Snap) {
-    $('cpu').textContent = `${s.cpu.toFixed(0)}%`;
+    $('cpu').textContent = `${s.cpu.toFixed(s.cpu < 10 ? 1 : 0)}%`;
     $('cores').innerHTML = (s.cores ?? []).map((c) => `<div class="bar" title="${c.toFixed(0)}%"><span style="width:${c}%"></span></div>`).join('');
     $('mem').textContent = `${bytes(s.mem_used)} / ${bytes(s.mem_total)}`;
     ($('membar') as HTMLElement).style.width = `${(100 * s.mem_used) / s.mem_total}%`;
