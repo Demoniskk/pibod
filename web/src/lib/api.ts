@@ -23,3 +23,25 @@ export async function ensureSession() {
   const s = await api<{ csrf: string }>('/api/session');
   setCsrf(s.csrf);
 }
+
+// apiStream POSTs and reads an SSE-formatted response body, calling onEvent per JSON event.
+export async function apiStream(path: string, onEvent: (data: any) => void): Promise<void> {
+  const res = await fetch(path, { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? res.statusText);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      if (chunk.startsWith('data: ')) onEvent(JSON.parse(chunk.slice(6)));
+    }
+  }
+}

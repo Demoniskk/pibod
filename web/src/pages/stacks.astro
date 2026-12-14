@@ -1,0 +1,147 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Stacks">
+  <div class="row spread"><h1 style="margin:0">Stacks</h1><button id="new" class="primary">New stack</button></div>
+  <p id="err" class="error" role="alert"></p>
+  <div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:1rem;align-items:start" id="wrap">
+    <nav class="card" id="list" style="padding:.4rem"><p class="muted">Loading…</p></nav>
+    <section class="card stack" id="editor" hidden>
+      <div class="row spread">
+        <div class="row" style="flex:1">
+          <input id="name" placeholder="stack-name" style="max-width:240px" pattern="[a-z0-9][a-z0-9_\-]*" />
+          <span id="state" class="tag"></span>
+        </div>
+        <div class="row" id="acts">
+          <button data-run="up" class="primary">Up</button>
+          <button data-run="pull">Pull</button>
+          <button data-run="restart">Restart</button>
+          <button data-run="down">Down</button>
+        </div>
+      </div>
+      <div><div class="muted" style="font-size:.85rem">compose.yaml</div><div id="cm" style="border:1px solid var(--line);border-radius:8px;overflow:hidden"></div></div>
+      <details><summary class="muted">.env (optional)</summary>
+        <textarea id="env" rows="6" spellcheck="false" style="width:100%;font-family:ui-monospace,monospace;font-size:.85rem;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:8px;padding:.5rem"></textarea>
+      </details>
+      <pre id="verr" class="error" style="white-space:pre-wrap;margin:0" hidden></pre>
+      <div class="row spread">
+        <div class="row"><button id="save" class="primary">Save</button><span id="saved" class="muted"></span></div>
+        <div class="row" id="manage"><button id="rename">Rename…</button><button id="del" class="danger">Delete…</button></div>
+      </div>
+      <pre id="out" style="max-height:40vh;overflow:auto;font-size:.8rem;background:var(--bg);border-radius:8px;padding:.6rem;margin:0;white-space:pre-wrap" hidden></pre>
+    </section>
+  </div>
+</Layout>
+<style>
+  #list a { display: block; padding: .35rem .5rem; border-radius: 6px; color: var(--fg); }
+  #list a.sel { background: var(--bg); font-weight: 600; }
+  @media (max-width: 700px) { #wrap { grid-template-columns: 1fr !important; } }
+</style>
+<script>
+  import { EditorView, basicSetup } from 'codemirror';
+  import { yaml } from '@codemirror/lang-yaml';
+  import { oneDark } from '@codemirror/theme-one-dark';
+  import { Compartment } from '@codemirror/state';
+  import { api, apiStream } from '../lib/api';
+  import { esc } from '../lib/format';
+
+  type Summary = { name: string; running: number; total: number };
+  const $ = (id: string) => document.getElementById(id)!;
+  const err = $('err'), verr = $('verr'), out = $('out');
+  const nameIn = $('name') as HTMLInputElement, envIn = $('env') as HTMLTextAreaElement;
+  const template = 'services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n    ports:\n      - "8081:80"\n';
+
+  const theme = new Compartment();
+  const isDark = () => document.documentElement.dataset.theme === 'dark';
+  const view = new EditorView({
+    parent: $('cm'),
+    extensions: [basicSetup, yaml(), theme.of(isDark() ? oneDark : []), EditorView.theme({ '&': { maxHeight: '60vh', fontSize: '.85rem' }, '.cm-scroller': { overflow: 'auto' } })],
+  });
+  new MutationObserver(() => view.dispatch({ effects: theme.reconfigure(isDark() ? oneDark : []) }))
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  let current: string | null = null; // null = new, unsaved stack
+  let stacks: Summary[] = [];
+
+  async function loadList() {
+    try {
+      stacks = await api<Summary[]>('/api/stacks');
+      $('list').innerHTML = stacks.map((s) => `<a href="#${esc(s.name)}" class="${s.name === current ? 'sel' : ''}">${esc(s.name)}
+        <span class="tag ${s.running ? 'ok' : ''}" style="float:right">${s.running}/${s.total}</span></a>`).join('') || '<p class="muted" style="margin:.4rem">No stacks yet.</p>';
+      const s = stacks.find((x) => x.name === current);
+      $('state').textContent = s ? (s.total ? `${s.running}/${s.total} running` : 'down') : 'new';
+      $('state').className = `tag ${s?.running ? 'ok' : ''}`;
+    } catch (e) { err.textContent = (e as Error).message; }
+  }
+
+  function setDoc(text: string) { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); }
+
+  async function open(name: string | null) {
+    err.textContent = ''; verr.hidden = true; out.hidden = true; $('saved').textContent = '';
+    current = name;
+    $('editor').hidden = false;
+    nameIn.disabled = name !== null;
+    $('acts').hidden = $('manage').hidden = name === null;
+    if (name === null) { nameIn.value = ''; setDoc(template); envIn.value = ''; nameIn.focus(); }
+    else {
+      try {
+        const st = await api<{ name: string; compose: string; env: string }>(`/api/stacks/${encodeURIComponent(name)}`);
+        nameIn.value = st.name; setDoc(st.compose); envIn.value = st.env;
+      } catch (e) { err.textContent = (e as Error).message; }
+    }
+    loadList();
+  }
+
+  async function save() {
+    verr.hidden = true; err.textContent = '';
+    const body = { name: nameIn.value.trim(), compose: view.state.doc.toString(), env: envIn.value };
+    try {
+      if (current === null) await api('/api/stacks', { method: 'POST', body });
+      else await api(`/api/stacks/${encodeURIComponent(current)}`, { method: 'PUT', body });
+      $('saved').textContent = `Saved ${new Date().toLocaleTimeString()}`;
+      if (current === null) location.hash = body.name; else loadList();
+      return true;
+    } catch (e) { verr.textContent = (e as Error).message; verr.hidden = false; return false; }
+  }
+
+  async function run(action: string) {
+    if (!current) return;
+    if (action === 'down' && !confirm(`Stop and remove the containers of “${current}”? Volumes and data are kept.`)) return;
+    if (action === 'up' && !(await save())) return; // never start an unsaved or invalid file
+    const btns = $('acts').querySelectorAll('button');
+    btns.forEach((b) => (b.disabled = true));
+    out.hidden = false; out.textContent = `$ docker compose ${action}\n`;
+    try {
+      await apiStream(`/api/stacks/${encodeURIComponent(current)}/${action}`, (ev) => {
+        if (ev.line !== undefined) out.append(ev.line + '\n');
+        if (ev.done) out.append(ev.ok ? '\n✓ done\n' : `\n✗ ${ev.error}\n`);
+        out.scrollTop = out.scrollHeight;
+      });
+    } catch (e) { out.append(`\n✗ ${(e as Error).message}\n`); }
+    btns.forEach((b) => (b.disabled = false));
+    loadList();
+  }
+
+  $('new').addEventListener('click', () => { history.replaceState(null, '', location.pathname); open(null); });
+  $('save').addEventListener('click', save);
+  $('acts').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.run) run(b.dataset.run); });
+  $('rename').addEventListener('click', async () => {
+    const to = prompt('New name (the stack must be down)', current ?? '');
+    if (!to || to === current) return;
+    try { await api(`/api/stacks/${encodeURIComponent(current!)}/rename`, { method: 'POST', body: { name: to } }); location.hash = to; }
+    catch (e) { err.textContent = (e as Error).message; }
+  });
+  $('del').addEventListener('click', async () => {
+    if (!confirm(`Delete stack “${current}”? Its compose.yaml and .env are removed; other files in the folder (app data) are kept. The stack must be down.`)) return;
+    try {
+      const r = await api<{ dir_removed: boolean }>(`/api/stacks/${encodeURIComponent(current!)}`, { method: 'DELETE' });
+      if (!r.dir_removed) alert('Stack removed. Its folder still holds data files and was kept.');
+      location.hash = ''; $('editor').hidden = true; current = null; loadList();
+    } catch (e) { err.textContent = (e as Error).message; }
+  });
+  window.addEventListener('hashchange', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h) open(h); });
+
+  await loadList();
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h) open(h); else if (stacks[0]) location.hash = stacks[0].name;
+</script>

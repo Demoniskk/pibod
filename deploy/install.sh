@@ -28,7 +28,7 @@ if [ -f "$CMDLINE" ] && ! grep -q 'cgroup_enable=memory' "$CMDLINE"; then
 fi
 
 echo "== data disk layout (existing files are left alone)"
-mkdir -p "$DATA/docker" "$DATA/stacks" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache"
+mkdir -p "$DATA/docker" "$DATA/stacks" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache" "$DATA/pibod/docker-config"
 
 echo "== Docker (official apt repo), data-root on the data disk"
 mkdir -p /etc/docker
@@ -75,7 +75,7 @@ echo "== users: pibod (service), pibod-share (owner of shared files)"
 id pibod >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin pibod
 usermod -aG docker,video pibod
 id pibod-share >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin pibod-share
-chown pibod:pibod "$DATA/stacks" "$DATA/backups" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache"
+chown pibod:pibod "$DATA/stacks" "$DATA/backups" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache" "$DATA/pibod/docker-config"
 
 echo "== config dir (setgid so rewritten config keeps group pibod)"
 install -d -m 2770 -o root -g pibod /etc/pibod

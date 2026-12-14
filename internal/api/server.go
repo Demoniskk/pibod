@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 
+	"pibod/internal/compose"
 	"pibod/internal/docker"
 )
 
@@ -16,8 +17,16 @@ var Version = "dev"
 
 // New builds the full handler: public login/session endpoints, authed /api/*, and the static UI.
 // Static pages hold no data; every API route except login/session needs a session.
-func New(auth *Auth, static fs.FS, dk *docker.Docker) http.Handler {
-	da := dockerAPI{dk}
+// Deps are the services the handlers use.
+type Deps struct {
+	Static fs.FS
+	Docker *docker.Docker
+	Stacks *compose.Stacks
+}
+
+func New(auth *Auth, d Deps) http.Handler {
+	da := dockerAPI{d.Docker}
+	sa := stacksAPI{d.Stacks, d.Docker}
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /api/logout", auth.handleLogout)
 	authed.HandleFunc("GET /api/info", handleInfo)
@@ -35,6 +44,13 @@ func New(auth *Auth, static fs.FS, dk *docker.Docker) http.Handler {
 	authed.HandleFunc("GET /api/docker/images", da.images)
 	authed.HandleFunc("POST /api/docker/images/pull", da.pull)
 	authed.HandleFunc("POST /api/docker/images/prune", da.prune)
+	authed.HandleFunc("GET /api/stacks", sa.list)
+	authed.HandleFunc("POST /api/stacks", func(w http.ResponseWriter, r *http.Request) { sa.save(w, r, true) })
+	authed.HandleFunc("GET /api/stacks/{name}", sa.get)
+	authed.HandleFunc("PUT /api/stacks/{name}", func(w http.ResponseWriter, r *http.Request) { sa.save(w, r, false) })
+	authed.HandleFunc("DELETE /api/stacks/{name}", sa.delete)
+	authed.HandleFunc("POST /api/stacks/{name}/rename", sa.rename)
+	authed.HandleFunc("POST /api/stacks/{name}/{action}", sa.run)
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})
@@ -43,7 +59,7 @@ func New(auth *Auth, static fs.FS, dk *docker.Docker) http.Handler {
 	mux.HandleFunc("POST /api/login", auth.handleLogin)
 	mux.HandleFunc("GET /api/session", auth.handleSession)
 	mux.Handle("/api/", auth.Require(authed))
-	mux.Handle("/", http.FileServerFS(static))
+	mux.Handle("/", http.FileServerFS(d.Static))
 	return securityHeaders(mux)
 }
 

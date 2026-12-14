@@ -17,6 +17,15 @@ type Config struct {
 	PasswordHash string   `yaml:"password_hash"`
 }
 
+// DataRoot is the main data disk path (first data root): stacks, backups and PiBod's own
+// data live under it.
+func (c *Config) DataRoot() string {
+	if len(c.DataRoots) == 0 {
+		return "/mnt/data"
+	}
+	return c.DataRoots[0]
+}
+
 func Load(path string) (*Config, error) {
 	c := &Config{Listen: ":8080"}
 	b, err := os.ReadFile(path)

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/term"
 
 	"pibod/internal/api"
+	"pibod/internal/compose"
 	"pibod/internal/config"
 	"pibod/internal/disks"
 	"pibod/internal/docker"
@@ -75,7 +77,7 @@ func serve(cfgPath string) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(api.NewAuth(hash), static, dk),
+		Handler:           api.New(api.NewAuth(hash), api.Deps{Static: static, Docker: dk, Stacks: &compose.Stacks{Dir: filepath.Join(cfg.DataRoot(), "stacks"), DockerConfig: filepath.Join(cfg.DataRoot(), "pibod", "docker-config")}}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
