@@ -17,7 +17,7 @@ func TestAuthFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(NewAuth(func() string { return hash }), fstest.MapFS{"index.html": {Data: []byte("hi")}})
+	h := New(NewAuth(func() string { return hash }), fstest.MapFS{"index.html": {Data: []byte("hi")}}, nil)
 
 	do := func(method, path, body string, hdr map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))

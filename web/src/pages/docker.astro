@@ -1,0 +1,150 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Docker">
+  <h1 style="margin-top:0">Docker</h1>
+  <p id="err" class="error" role="alert"></p>
+  <h2>Containers</h2>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto">
+    <table>
+      <thead><tr><th>Name</th><th>State</th><th>Image</th><th>Ports</th><th class="num">CPU</th><th class="num">RAM</th><th></th></tr></thead>
+      <tbody id="cts"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <section id="logbox" class="card" style="margin-top:1rem" hidden>
+    <div class="row spread">
+      <strong>Logs: <span id="logname"></span></strong>
+      <div class="row">
+        <label for="tail" class="muted">Tail</label>
+        <select id="tail"><option>100</option><option selected>200</option><option>1000</option><option>5000</option></select>
+        <label class="check"><input type="checkbox" id="follow" checked /> Auto-scroll</label>
+        <button id="logclose">Close</button>
+      </div>
+    </div>
+    <pre id="log" style="max-height:60vh;overflow:auto;font-size:.8rem;margin:.6rem 0 0;white-space:pre-wrap;word-break:break-all"></pre>
+  </section>
+
+  <h2 class="row spread">Images
+    <span class="row">
+      <button id="pull">Pull…</button>
+      <button id="prune">Prune unused…</button>
+    </span>
+  </h2>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto">
+    <table>
+      <thead><tr><th>Tags</th><th>ID</th><th class="num">Size</th><th class="num">Used by</th></tr></thead>
+      <tbody id="imgs"></tbody>
+    </table>
+  </div>
+</Layout>
+<script>
+  import { api } from '../lib/api';
+  import { bytes, esc } from '../lib/format';
+
+  type Ct = { id: string; name: string; image: string; state: string; status: string; health?: string; ports: string[]; project?: string };
+  type St = { id: string; cpu: number; mem_used: number; mem_limit: number };
+  type Img = { id: string; tags: string[]; size: number; in_use: number };
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const err = $('err');
+  let cts: Ct[] = [];
+  let stats: Record<string, St> = {};
+
+  function renderCts() {
+    $('cts').innerHTML = cts.map((c) => {
+      const s = stats[c.id];
+      const run = c.state === 'running';
+      const stateTag = `<span class="tag ${run ? (c.health === 'unhealthy' ? 'bad' : 'ok') : ''}" title="${esc(c.status)}">${esc(c.health && run ? c.health : c.state)}</span>`;
+      const btns = run
+        ? `<button data-a="restart" data-id="${c.id}">Restart</button> <button data-a="stop" data-id="${c.id}">Stop</button>`
+        : `<button data-a="start" data-id="${c.id}">Start</button> <button class="danger" data-a="remove" data-id="${c.id}" data-name="${esc(c.name)}">Remove</button>`;
+      return `<tr>
+        <td><a href="#" data-a="logs" data-id="${c.id}" data-name="${esc(c.name)}">${esc(c.name)}</a>${c.project ? ` <span class="muted">${esc(c.project)}</span>` : ''}</td>
+        <td>${stateTag}<div class="muted" style="font-size:.8rem">${esc(c.status)}</div></td>
+        <td class="muted">${esc(c.image)}</td>
+        <td class="muted">${c.ports.map(esc).join('<br>')}</td>
+        <td class="num">${run && s ? `${s.cpu.toFixed(1)}%` : ''}</td>
+        <td class="num">${run && s ? (s.mem_limit ? bytes(s.mem_used) : '<span class="muted" title="Memory cgroup off: reboot after install.sh">n/a</span>') : ''}</td>
+        <td style="white-space:nowrap">${btns}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="muted">No containers yet. Create a stack on the Stacks page.</td></tr>';
+  }
+
+  async function loadCts() {
+    try { cts = await api<Ct[]>('/api/docker/containers'); renderCts(); err.textContent = ''; }
+    catch (e) { err.textContent = (e as Error).message; }
+  }
+  async function loadStats() {
+    try { stats = Object.fromEntries((await api<St[]>('/api/docker/stats')).map((s) => [s.id, s])); renderCts(); } catch { /* shown by loadCts */ }
+  }
+  async function loadImgs() {
+    try {
+      const imgs = await api<Img[]>('/api/docker/images');
+      $('imgs').innerHTML = imgs.map((i) => `<tr><td>${i.tags.length ? i.tags.map(esc).join('<br>') : '<span class="muted">&lt;none&gt;</span>'}</td>
+        <td class="muted">${esc(i.id)}</td><td class="num">${bytes(i.size)}</td><td class="num">${i.in_use || ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No images</td></tr>';
+    } catch (e) { err.textContent = (e as Error).message; }
+  }
+
+  // Logs over SSE
+  let es: EventSource | null = null;
+  let logId = '';
+  function openLogs(id: string, name: string) {
+    es?.close();
+    logId = id;
+    $('logbox').hidden = false;
+    $('logname').textContent = name;
+    const pre = $('log');
+    pre.textContent = '';
+    es = new EventSource(`/api/docker/containers/${id}/logs?tail=${($('tail') as HTMLSelectElement).value}`);
+    es.onmessage = (e) => {
+      const d = JSON.parse(e.data);
+      if (!Array.isArray(d)) { pre.append(`\n[${d.error}]\n`); es?.close(); return; }
+      pre.append(d.join('\n') + '\n');
+      // keep the DOM bounded on chatty containers
+      if (pre.textContent!.length > 2_000_000) pre.textContent = pre.textContent!.slice(-1_000_000);
+      if (($('follow') as HTMLInputElement).checked) pre.scrollTop = pre.scrollHeight;
+    };
+    $('logbox').scrollIntoView({ behavior: 'smooth' });
+  }
+  $('logclose').addEventListener('click', () => { es?.close(); es = null; $('logbox').hidden = true; });
+  $('tail').addEventListener('change', () => logId && openLogs(logId, $('logname').textContent!));
+
+  $('cts').addEventListener('click', async (e) => {
+    const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null;
+    if (!el) return;
+    e.preventDefault();
+    const { a, id, name } = el.dataset;
+    if (a === 'logs') return openLogs(id!, name!);
+    if (a === 'remove' && !confirm(`Remove container ${name}? Its volumes are kept.`)) return;
+    if (a === 'stop' && !confirm('Stop this container?')) return;
+    (el as HTMLButtonElement).disabled = true;
+    try { await api(`/api/docker/containers/${id}/${a}`, { method: 'POST' }); } catch (ex) { err.textContent = (ex as Error).message; }
+    await loadCts();
+    loadStats();
+  });
+
+  $('pull').addEventListener('click', async () => {
+    const ref = prompt('Image to pull (e.g. nginx:alpine)');
+    if (!ref) return;
+    const b = $('pull') as HTMLButtonElement;
+    b.disabled = true; b.textContent = 'Pulling…';
+    try { await api('/api/docker/images/pull', { method: 'POST', body: { ref } }); } catch (ex) { err.textContent = (ex as Error).message; }
+    b.disabled = false; b.textContent = 'Pull…';
+    loadImgs();
+  });
+  $('prune').addEventListener('click', async () => {
+    if (!confirm('Remove dangling images (untagged leftovers)?')) return;
+    const all = confirm('Also remove ALL images not used by any container? (Cancel = only dangling)');
+    try {
+      const r = await api<{ reclaimed: number }>('/api/docker/images/prune', { method: 'POST', body: { all } });
+      alert(`Freed ${bytes(r.reclaimed)}`);
+    } catch (ex) { err.textContent = (ex as Error).message; }
+    loadImgs();
+  });
+
+  await loadCts();
+  loadStats();
+  loadImgs();
+  setInterval(loadCts, 5000);
+  setInterval(loadStats, 5000);
+</script>

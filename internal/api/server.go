@@ -8,13 +8,16 @@ import (
 	"mime"
 	"net/http"
 	"os"
+
+	"pibod/internal/docker"
 )
 
 var Version = "dev"
 
 // New builds the full handler: public login/session endpoints, authed /api/*, and the static UI.
 // Static pages hold no data; every API route except login/session needs a session.
-func New(auth *Auth, static fs.FS) http.Handler {
+func New(auth *Auth, static fs.FS, dk *docker.Docker) http.Handler {
+	da := dockerAPI{dk}
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /api/logout", auth.handleLogout)
 	authed.HandleFunc("GET /api/info", handleInfo)
@@ -25,6 +28,13 @@ func New(auth *Auth, static fs.FS) http.Handler {
 	authed.HandleFunc("POST /api/disks/mount", handleDiskMount)
 	authed.HandleFunc("POST /api/disks/unmount", handleDiskUnmount)
 	authed.HandleFunc("POST /api/disks/format", handleDiskFormat)
+	authed.HandleFunc("GET /api/docker/containers", da.containers)
+	authed.HandleFunc("GET /api/docker/stats", da.stats)
+	authed.HandleFunc("POST /api/docker/containers/{id}/{action}", da.action)
+	authed.HandleFunc("GET /api/docker/containers/{id}/logs", da.logs)
+	authed.HandleFunc("GET /api/docker/images", da.images)
+	authed.HandleFunc("POST /api/docker/images/pull", da.pull)
+	authed.HandleFunc("POST /api/docker/images/prune", da.prune)
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

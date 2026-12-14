@@ -22,6 +22,7 @@ import (
 	"pibod/internal/api"
 	"pibod/internal/config"
 	"pibod/internal/disks"
+	"pibod/internal/docker"
 	"pibod/web"
 )
 
@@ -68,9 +69,13 @@ func serve(cfgPath string) error {
 	if err != nil {
 		return err
 	}
+	dk, err := docker.New()
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(api.NewAuth(hash), static),
+		Handler:           api.New(api.NewAuth(hash), static, dk),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

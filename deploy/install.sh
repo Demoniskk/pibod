@@ -19,6 +19,14 @@ mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=32M\n' > /etc/systemd/journald.conf.d/pibod.conf
 systemctl restart systemd-journald
 
+echo "== memory cgroup (Pi kernel default is off; Docker needs it for container RAM stats/limits, applies after reboot)"
+CMDLINE=/boot/firmware/cmdline.txt
+if [ -f "$CMDLINE" ] && ! grep -q 'cgroup_enable=memory' "$CMDLINE"; then
+	cp -a "$CMDLINE" "$CMDLINE.pibod-bak"
+	sed -i '1 s/$/ cgroup_enable=memory/' "$CMDLINE"
+	echo "   reboot needed for the memory cgroup"
+fi
+
 echo "== data disk layout (existing files are left alone)"
 mkdir -p "$DATA/docker" "$DATA/stacks" "$DATA/backups/system" "$DATA/restore" "$DATA/pibod/tmp" "$DATA/pibod/restic-cache"
 

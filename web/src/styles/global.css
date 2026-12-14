@@ -19,7 +19,8 @@ header nav a[aria-current='page'] { color: var(--fg); font-weight: 600; }
 main { max-width: 1100px; margin: 0 auto; padding: 1.2rem 1rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; }
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .3rem .5rem; }
 button { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .8rem; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; width: 100%; }
