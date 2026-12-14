@@ -87,8 +87,9 @@ type ValidationError struct{ Output string }
 func (e *ValidationError) Error() string { return e.Output }
 
 // Save validates the new files with `docker compose config -q` and only then replaces the old ones,
-// keeping the previous versions as .bak.
-func (s *Stacks) Save(ctx context.Context, st Stack) error {
+// keeping the previous versions as .bak. before runs between validation and the replace
+// (the system backup); if it fails nothing is replaced.
+func (s *Stacks) Save(ctx context.Context, st Stack, before func() error) error {
 	if !ValidName(st.Name) {
 		return fmt.Errorf("invalid stack name %q: lowercase letters, digits, - and _ only", st.Name)
 	}
@@ -115,6 +116,9 @@ func (s *Stacks) Save(ctx context.Context, st Stack) error {
 			msg = err.Error()
 		}
 		return &ValidationError{Output: msg}
+	}
+	if err := before(); err != nil {
+		return err
 	}
 	for _, f := range []string{composeFile, envFile} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {

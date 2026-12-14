@@ -10,6 +10,8 @@ import Layout from '../layouts/Layout.astro';
     <div class="card"><div class="muted">SoC temperature</div><div class="big" id="temp">…</div><div class="muted" id="thr"></div></div>
     <div class="card"><div class="muted">Load / uptime</div><div class="big" id="load">…</div><div class="muted" id="uptime"></div></div>
   </div>
+  <h2>Backups</h2>
+  <div class="card" id="backups"><span class="muted">Loading…</span></div>
   <h2>Network</h2>
   <div class="card" style="padding:0 .5rem">
     <table>
@@ -21,7 +23,7 @@ import Layout from '../layouts/Layout.astro';
 </Layout>
 <script>
   import { api } from '../lib/api';
-  import { bytes, duration } from '../lib/format';
+  import { bytes, duration, esc } from '../lib/format';
 
   type Snap = {
     cpu: number; cores: number[] | null; load: number[]; uptime_sec: number;
@@ -54,6 +56,13 @@ import Layout from '../layouts/Layout.astro';
     $('net').innerHTML = (s.net ?? []).map((n) =>
       `<tr><td>${n.iface}</td><td class="num">${bytes(n.rx_bps)}/s</td><td class="num">${bytes(n.tx_bps)}/s</td><td class="num">${bytes(n.rx_total)}</td><td class="num">${bytes(n.tx_total)}</td></tr>`).join('');
   }
+
+  type Job = { id: string; name: string; last_success: string | null; overdue: boolean; schedule: { kind: string } };
+  api<{ jobs: Job[] }>('/api/backups').then(({ jobs }) => {
+    $('backups').innerHTML = jobs.map((j) => `<div class="row spread"><a href="/backups/">${esc(j.name)}</a>
+      <span class="${j.overdue ? 'error' : 'muted'}">${j.last_success ? new Date(j.last_success).toLocaleString() : 'never'}${j.overdue ? ' · overdue' : ''}</span></div>`).join('')
+      || '<span class="muted">No backup jobs yet. <a href="/backups/">Set one up</a>.</span>';
+  }).catch(() => {});
 
   const es = new EventSource('/api/stats/stream');
   es.onmessage = (e) => { render(JSON.parse(e.data)); $('status').textContent = ''; };

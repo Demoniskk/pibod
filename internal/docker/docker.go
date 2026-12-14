@@ -222,3 +222,17 @@ func (d *Docker) Prune(ctx context.Context, all bool) (reclaimed uint64, err err
 	res, err := d.c.ImagePrune(ctx, client.ImagePruneOptions{Filters: f})
 	return res.Report.SpaceReclaimed, err
 }
+
+// Volumes returns the names of all Docker volumes.
+func (d *Docker) Volumes(ctx context.Context) ([]string, error) {
+	res, err := d.c.VolumeList(ctx, client.VolumeListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(res.Items))
+	for _, v := range res.Items {
+		names = append(names, v.Name)
+	}
+	slices.Sort(names)
+	return names, nil
+}

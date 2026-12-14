@@ -134,3 +134,12 @@ func (a dockerAPI) prune(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]uint64{"reclaimed": n})
 }
+
+func (a dockerAPI) volumes(w http.ResponseWriter, r *http.Request) {
+	v, err := a.d.Volumes(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "docker: "+err.Error())
+		return
+	}
+	writeJSON(w, v)
+}

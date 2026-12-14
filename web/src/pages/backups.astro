@@ -1,0 +1,321 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Backups">
+  <div class="row spread"><h1 style="margin:0">Backups</h1><button id="newjob" class="primary">New backup job</button></div>
+  <p id="err" class="error" role="alert"></p>
+
+  <section id="live" class="card" hidden>
+    <div class="row spread"><strong id="livetitle"></strong><span id="livepct" class="muted"></span></div>
+    <div class="bar"><span id="livebar" style="width:0"></span></div>
+    <pre id="livelog" style="max-height:30vh;overflow:auto;font-size:.8rem;margin:.6rem 0 0;white-space:pre-wrap"></pre>
+  </section>
+
+  <h2>Data backups (restic)</h2>
+  <div id="jobs" class="stack"><p class="muted">Loading…</p></div>
+
+  <h2 class="row spread">System backup <span class="row"><button id="sysnow">Back up now</button>
+    <label style="cursor:pointer" class="tag">Upload backup…<input type="file" id="sysupload" hidden /></label></span></h2>
+  <p class="muted" style="margin-top:0">PiBod settings, stacks, Samba (incl. passwords), fstab, Docker and boot config. Made every night and before risky changes; the last 14 are kept.</p>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto">
+    <table><thead><tr><th>Backup</th><th class="num">Size</th><th></th></tr></thead><tbody id="sys"></tbody></table>
+  </div>
+
+  <h2>History</h2>
+  <div class="card" style="padding:0 .5rem;overflow-x:auto">
+    <table><thead><tr><th>When</th><th>Job</th><th>Kind</th><th>Result</th><th class="num">Duration</th><th class="num">Added</th></tr></thead><tbody id="hist"></tbody></table>
+  </div>
+
+  <dialog id="jobdlg" style="max-width:640px">
+    <form id="jobform" class="stack" method="dialog">
+      <h2 style="margin:0" id="jobdlgtitle">Backup job</h2>
+      <div class="row"><div style="flex:1"><label>ID</label><input name="id" required pattern="[a-z0-9][a-z0-9\-]*" placeholder="media" /></div>
+        <div style="flex:2"><label>Name</label><input name="name" placeholder="Media to USB disk" /></div></div>
+      <div><label>Folders (one per line, inside the data folders)</label><textarea name="sources" rows="3" placeholder="/mnt/data/Media"></textarea></div>
+      <div><label>Docker volumes (one per line)</label><textarea name="volumes" rows="2" list="vols"></textarea><div class="muted" id="volhint" style="font-size:.8rem"></div></div>
+      <div><label>Database dumps before backup (one per line): <code>postgres CONTAINER [USER]</code>, <code>mysql CONTAINER</code>, <code>sqlite CONTAINER /path/in/container.db</code></label>
+        <textarea name="hooks" rows="2"></textarea></div>
+      <div><label>Target repository: a path on another disk, or <code>sftp:</code> / <code>s3:</code> / <code>b2:</code> / <code>rest:</code> URL</label><input name="repo" required placeholder="/mnt/backup/restic" /></div>
+      <div><label>Backend credentials (KEY=VALUE per line, optional)</label><textarea name="env" rows="2" placeholder="AWS_ACCESS_KEY_ID=…"></textarea></div>
+      <div><label>Repository password (leave empty to generate one; keep a copy somewhere safe, without it the backup can't be read)</label><input name="password" autocomplete="off" /></div>
+      <div class="row">
+        <div><label>Schedule</label><select name="kind"><option value="manual">Manual only</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="hourly">Every N hours</option></select></div>
+        <div><label>Time</label><input name="time" type="time" value="02:00" style="width:auto" /></div>
+        <div><label>Weekday</label><select name="weekday"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select></div>
+        <div><label>Hours</label><input name="every_hours" type="number" min="1" max="168" value="6" style="width:5rem" /></div>
+      </div>
+      <div class="row"><span class="muted">Keep:</span>
+        <label>daily <input name="daily" type="number" min="0" value="7" style="width:4rem" /></label>
+        <label>weekly <input name="weekly" type="number" min="0" value="4" style="width:4rem" /></label>
+        <label>monthly <input name="monthly" type="number" min="0" value="6" style="width:4rem" /></label></div>
+      <details><summary class="muted">Stop containers during backup (off by default)</summary>
+        <p class="error" style="margin:.4rem 0">These containers are down while the backup runs. Prefer database dumps above.</p>
+        <textarea name="stop" rows="2" placeholder="container names, one per line"></textarea></details>
+      <p id="joberr" class="error" style="margin:0"></p>
+      <div class="row"><button class="primary" id="jobsave">Save</button><button value="cancel" formnovalidate>Cancel</button></div>
+    </form>
+  </dialog>
+  <datalist id="vols"></datalist>
+
+  <dialog id="snapdlg" style="max-width:min(900px,95vw)">
+    <div class="row spread"><h2 style="margin:0">Restore: <span id="snapjob"></span></h2><button id="snapclose">Close</button></div>
+    <div class="row" style="margin:.6rem 0"><label>Snapshot</label><select id="snapsel"></select></div>
+    <nav id="snapcrumbs" class="muted"></nav>
+    <div style="max-height:45vh;overflow:auto"><table><tbody id="snapls"></tbody></table></div>
+    <div class="stack" style="margin-top:.8rem">
+      <label class="check"><input type="checkbox" id="toorig" /> Restore over the original location (otherwise into a new folder under /restore)</label>
+      <div class="row"><button class="primary" id="dorestore">Restore selected</button><span id="snapmsg" class="muted"></span></div>
+    </div>
+  </dialog>
+
+  <dialog id="plandlg" style="max-width:640px">
+    <h2 style="margin:0">Restore system backup</h2>
+    <p id="planinfo" class="muted"></p>
+    <div style="max-height:45vh;overflow:auto"><table><tbody id="plan"></tbody></table></div>
+    <p class="muted">A fresh system backup is taken first. Samba, Docker and PiBod restart if their files change.</p>
+    <p id="planerr" class="error"></p>
+    <div class="row"><button class="danger primary" id="planapply">Restore these files</button><button id="planclose">Cancel</button></div>
+  </dialog>
+</Layout>
+<script>
+  import { api } from '../lib/api';
+  import { bytes, duration, esc } from '../lib/format';
+
+  type Job = {
+    id: string; name: string; sources: string[] | null; volumes: string[] | null; repo: string; password: string;
+    env: Record<string, string> | null; schedule: { kind: string; time: string; weekday: number; every_hours?: number };
+    keep: { daily: number; weekly: number; monthly: number };
+    hooks: { type: string; container: string; user: string; path: string }[] | null; stop_containers: string[] | null;
+    last_success: string | null; last_run: Run | null; overdue: boolean; warnings: string[] | null;
+  };
+  type Run = { job_id: string; kind: string; start: string; end: string; ok: boolean; error?: string; added?: number; snapshot?: string };
+  type Live = { job_id: string; kind: string; start: string; percent: number; lines: string[] } | null;
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const err = $('err');
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+  let jobs: Job[] = [];
+
+  function sched(s: Job['schedule']) {
+    return s.kind === 'daily' ? `daily at ${s.time}` : s.kind === 'weekly' ? `${days[s.weekday]}s at ${s.time}` : s.kind === 'hourly' ? `every ${s.every_hours} h` : 'manual only';
+  }
+
+  async function load() {
+    try {
+      const o = await api<{ jobs: Job[]; history: Run[]; live: Live }>('/api/backups');
+      jobs = o.jobs;
+      $('jobs').innerHTML = jobs.map((j) => `<section class="card">
+        <div class="row spread"><div><strong>${esc(j.name)}</strong> <span class="muted">${esc(sched(j.schedule))} → ${esc(j.repo)}</span></div>
+          <div class="row"><button data-a="run" data-id="${esc(j.id)}" class="primary">Back up now</button><button data-a="restore" data-id="${esc(j.id)}">Restore…</button>
+          <button data-a="check" data-id="${esc(j.id)}">Check</button><button data-a="edit" data-id="${esc(j.id)}">Edit</button><button data-a="del" data-id="${esc(j.id)}" class="danger">Delete</button></div></div>
+        <div class="${j.overdue ? 'error' : 'muted'}">${j.last_success ? `Last successful backup ${new Date(j.last_success).toLocaleString()}` : 'No successful backup yet'}${j.overdue ? ' · OVERDUE' : ''}</div>
+        ${j.last_run && !j.last_run.ok ? `<div class="error">Last run failed: ${esc(j.last_run.error)}</div>` : ''}
+        ${(j.warnings ?? []).map((w) => `<div class="error">⚠ ${esc(w)}</div>`).join('')}
+        <div class="muted" style="font-size:.85rem">${[...(j.sources ?? []), ...(j.volumes ?? []).map((v) => `volume ${v}`), ...(j.hooks ?? []).map((h) => `${h.type} dump of ${h.container}`)].map(esc).join(' · ')}</div>
+      </section>`).join('') || '<p class="muted">No backup jobs yet.</p>';
+      $('hist').innerHTML = o.history.map((r) => `<tr><td>${new Date(r.start).toLocaleString()}</td><td>${esc(r.job_id)}</td><td>${esc(r.kind)}</td>
+        <td>${r.ok ? '<span class="tag ok">ok</span>' : `<span class="tag bad" title="${esc(r.error)}">failed</span> <span class="muted" style="font-size:.8rem">${esc(r.error)}</span>`}</td>
+        <td class="num">${duration((Date.parse(r.end) - Date.parse(r.start)) / 1000) || '<1m'}</td><td class="num">${r.added ? bytes(r.added) : ''}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="muted">Nothing yet</td></tr>';
+    } catch (e) { err.textContent = (e as Error).message; }
+    loadSys();
+  }
+
+  async function loadSys() {
+    try {
+      const files = await api<{ name: string; size: number }[]>('/api/backups/system');
+      $('sys').innerHTML = files.map((f) => `<tr><td>${esc(f.name)}</td><td class="num">${bytes(f.size)}</td>
+        <td style="text-align:right;white-space:nowrap"><button data-a="dl" data-n="${esc(f.name)}">Download</button> <button data-a="plan" data-n="${esc(f.name)}">Restore…</button></td></tr>`).join('')
+        || '<tr><td colspan="3" class="muted">No system backups yet</td></tr>';
+    } catch (e) { err.textContent = (e as Error).message; }
+  }
+
+  // live progress
+  let wasLive = false;
+  new EventSource('/api/backups/live').onmessage = (e) => {
+    const l = JSON.parse(e.data) as Live;
+    $('live').hidden = !l;
+    if (l) {
+      $('livetitle').textContent = `${l.kind} · ${l.job_id} · started ${new Date(l.start).toLocaleTimeString()}`;
+      $('livepct').textContent = l.percent ? `${(l.percent * 100).toFixed(1)}%` : '';
+      ($('livebar') as HTMLElement).style.width = `${l.percent * 100}%`;
+      const log = $('livelog');
+      log.textContent = l.lines.join('\n');
+      log.scrollTop = log.scrollHeight;
+    }
+    if (wasLive && !l) load();
+    wasLive = !!l;
+  };
+
+  // job form
+  const form = $('jobform') as HTMLFormElement;
+  const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  let editing: string | null = null;
+  async function openJob(j: Job | null) {
+    editing = j?.id ?? null;
+    form.reset();
+    $('joberr').textContent = '';
+    $('jobdlgtitle').textContent = j ? `Edit ${j.name}` : 'New backup job';
+    f('id').disabled = !!j;
+    if (j) {
+      f('id').value = j.id; f('name').value = j.name; f('sources').value = (j.sources ?? []).join('\n');
+      f('volumes').value = (j.volumes ?? []).join('\n'); f('repo').value = j.repo; f('password').value = j.password;
+      f('env').value = Object.entries(j.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n');
+      f('hooks').value = (j.hooks ?? []).map((h) => [h.type, h.container, h.type === 'sqlite' ? h.path : h.user].filter(Boolean).join(' ')).join('\n');
+      f('kind').value = j.schedule.kind; f('time').value = j.schedule.time || '02:00'; f('weekday').value = String(j.schedule.weekday);
+      f('every_hours').value = String(j.schedule.every_hours || 6);
+      f('daily').value = String(j.keep.daily); f('weekly').value = String(j.keep.weekly); f('monthly').value = String(j.keep.monthly);
+      f('stop').value = (j.stop_containers ?? []).join('\n');
+    }
+    api<string[]>('/api/docker/volumes').then((v) => {
+      $('vols').innerHTML = v.map((x) => `<option value="${esc(x)}">`).join('');
+      $('volhint').textContent = v.length ? `Available: ${v.join(', ')}` : 'No Docker volumes yet';
+    }).catch(() => {});
+    ($('jobdlg') as HTMLDialogElement).showModal();
+  }
+  $('newjob').addEventListener('click', () => openJob(null));
+  $('jobsave').addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const hooks = lines(f('hooks').value).map((l) => {
+      const [type, container, extra] = l.split(/\s+/);
+      return type === 'sqlite' ? { type, container, path: extra ?? '' } : { type, container, user: extra ?? '' };
+    });
+    const body = {
+      id: f('id').value.trim(), name: f('name').value.trim(), sources: lines(f('sources').value), volumes: lines(f('volumes').value),
+      repo: f('repo').value.trim(), password: f('password').value.trim(),
+      env: Object.fromEntries(lines(f('env').value).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])),
+      schedule: { kind: f('kind').value, time: f('time').value, weekday: Number(f('weekday').value), every_hours: Number(f('every_hours').value) },
+      keep: { daily: Number(f('daily').value), weekly: Number(f('weekly').value), monthly: Number(f('monthly').value) },
+      hooks, stop_containers: lines(f('stop').value),
+    };
+    try {
+      const r = await api<{ warnings: string[] | null; password: string }>(editing ? `/api/backups/jobs/${editing}` : '/api/backups/jobs', { method: editing ? 'PUT' : 'POST', body });
+      ($('jobdlg') as HTMLDialogElement).close();
+      if (!editing && !body.password) alert(`Repository password (store it somewhere safe, e.g. a password manager):\n\n${r.password}`);
+      if (r.warnings?.length) alert(r.warnings.join('\n\n'));
+      load();
+    } catch (ex) { $('joberr').textContent = (ex as Error).message; }
+  });
+
+  // restore browser
+  let rjob = '', rsnap = '', rpath = '/';
+  const picked = new Set<string>();
+  async function browse(path: string) {
+    rpath = path;
+    $('snapcrumbs').textContent = path;
+    $('snapls').innerHTML = '<tr><td class="muted">Loading…</td></tr>';
+    try {
+      const nodes = await api<{ name: string; type: string; path: string; size: number }[]>(`/api/backups/jobs/${rjob}/snapshots/${rsnap}/ls?path=${encodeURIComponent(path)}`);
+      const up = path === '/' ? '' : `<tr><td colspan="3"><a href="#" data-p="${esc(path.slice(0, path.lastIndexOf('/')) || '/')}">..</a></td></tr>`;
+      $('snapls').innerHTML = up + nodes.map((n) => `<tr><td style="width:1%"><input type="checkbox" data-pick="${esc(n.path)}" ${picked.has(n.path) ? 'checked' : ''} /></td>
+        <td>${n.type === 'dir' ? `<a href="#" data-p="${esc(n.path)}">📁 ${esc(n.name)}</a>` : esc(n.name)}</td><td class="num">${n.type === 'dir' ? '' : bytes(n.size)}</td></tr>`).join('');
+    } catch (e) { $('snapls').innerHTML = `<tr><td class="error">${esc((e as Error).message)}</td></tr>`; }
+  }
+  $('snapls').addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.dataset.p) { e.preventDefault(); browse(t.dataset.p); }
+    if (t.dataset.pick) (t as HTMLInputElement).checked ? picked.add(t.dataset.pick) : picked.delete(t.dataset.pick);
+  });
+  $('snapsel').addEventListener('change', () => { rsnap = ($('snapsel') as HTMLSelectElement).value; picked.clear(); browse('/'); });
+  $('snapclose').addEventListener('click', () => ($('snapdlg') as HTMLDialogElement).close());
+  async function openRestore(id: string) {
+    rjob = id; picked.clear();
+    $('snapjob').textContent = id; $('snapmsg').textContent = '';
+    ($('toorig') as HTMLInputElement).checked = false;
+    ($('snapdlg') as HTMLDialogElement).showModal();
+    $('snapls').innerHTML = '<tr><td class="muted">Loading snapshots…</td></tr>';
+    try {
+      const snaps = await api<{ short_id: string; time: string; tags: string[] | null }[]>(`/api/backups/jobs/${id}/snapshots`);
+      $('snapsel').innerHTML = snaps.map((s) => `<option value="${esc(s.short_id)}">${new Date(s.time).toLocaleString()} · ${esc(s.short_id)}${s.tags?.includes('pre-restore') ? ' (pre-restore)' : ''}</option>`).join('');
+      if (!snaps.length) { $('snapls').innerHTML = '<tr><td class="muted">No snapshots yet</td></tr>'; return; }
+      rsnap = snaps[0].short_id;
+      browse('/');
+    } catch (e) { $('snapls').innerHTML = `<tr><td class="error">${esc((e as Error).message)}</td></tr>`; }
+  }
+  $('dorestore').addEventListener('click', async () => {
+    const orig = ($('toorig') as HTMLInputElement).checked;
+    if (!picked.size) { $('snapmsg').textContent = 'Tick files or folders first.'; return; }
+    if (orig && !confirm(`Overwrite the current files at:\n${[...picked].join('\n')}\n\nA snapshot of the current state is taken first.`)) return;
+    try {
+      await api(`/api/backups/jobs/${rjob}/restore`, { method: 'POST', body: { snapshot: rsnap, paths: [...picked], to_original: orig, confirm: orig } });
+      $('snapmsg').textContent = 'Restore started, see progress at the top of the page.';
+    } catch (e) { $('snapmsg').textContent = (e as Error).message; }
+  });
+
+  $('jobs').addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.a) return;
+    const id = b.dataset.id!;
+    const j = jobs.find((x) => x.id === id)!;
+    try {
+      if (b.dataset.a === 'run') await api(`/api/backups/jobs/${id}/run/backup`, { method: 'POST' });
+      if (b.dataset.a === 'check') await api(`/api/backups/jobs/${id}/run/check`, { method: 'POST' });
+      if (b.dataset.a === 'edit') return openJob(j);
+      if (b.dataset.a === 'restore') return openRestore(id);
+      if (b.dataset.a === 'del') {
+        if (!confirm(`Delete job “${j.name}”? The repository and its snapshots are kept.`)) return;
+        await api(`/api/backups/jobs/${id}`, { method: 'DELETE' });
+        load();
+      }
+    } catch (ex) { err.textContent = (ex as Error).message; }
+  });
+
+  // system backups
+  let planName = '';
+  $('sys').addEventListener('click', async (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.a) return;
+    const name = b.dataset.n!;
+    if (b.dataset.a === 'dl') {
+      const pw = prompt('Password to encrypt the download (recommended: it contains secrets). Leave empty for no encryption.');
+      if (pw === null) return;
+      const res = await fetch(`/api/backups/system/${name}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': sessionStorage.getItem('csrf') ?? '' }, body: JSON.stringify({ password: pw }) });
+      if (!res.ok) { err.textContent = (await res.json()).error; return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = pw ? `${name}.enc` : name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } else openPlan(name);
+  });
+  async function openPlan(name: string) {
+    planName = name;
+    $('planerr').textContent = '';
+    try {
+      const p = await api<{ manifest: { created: string; hostname: string; version: string }; changes: { path: string; status: string }[] }>(`/api/backups/system/${name}/plan`);
+      $('planinfo').textContent = `From ${p.manifest.hostname}, ${new Date(p.manifest.created).toLocaleString()}, PiBod ${p.manifest.version}`;
+      $('plan').innerHTML = p.changes.map((c) => `<tr><td>${esc(c.path)}</td><td><span class="tag ${c.status === 'same' ? '' : 'bad'}">${esc(c.status)}</span></td></tr>`).join('');
+      ($('planapply') as HTMLButtonElement).disabled = p.changes.every((c) => c.status === 'same');
+      ($('plandlg') as HTMLDialogElement).showModal();
+    } catch (e) { err.textContent = (e as Error).message; }
+  }
+  $('planclose').addEventListener('click', () => ($('plandlg') as HTMLDialogElement).close());
+  $('planapply').addEventListener('click', async () => {
+    if (!confirm('Restore the changed files now?')) return;
+    try {
+      const r = await api<{ result: string }>(`/api/backups/system/${planName}/restore`, { method: 'POST', body: { confirm: true } });
+      ($('plandlg') as HTMLDialogElement).close();
+      alert(r.result);
+      loadSys();
+    } catch (e) { $('planerr').textContent = (e as Error).message; }
+  });
+  $('sysnow').addEventListener('click', async () => {
+    try { await api('/api/backups/system', { method: 'POST' }); loadSys(); } catch (e) { err.textContent = (e as Error).message; }
+  });
+  $('sysupload').addEventListener('change', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const pw = file.name.endsWith('.enc') ? prompt('Password for this encrypted backup') ?? '' : '';
+    const res = await fetch('/api/backups/system/upload', { method: 'POST', headers: { 'X-CSRF-Token': sessionStorage.getItem('csrf') ?? '', 'X-Backup-Password': pw }, body: file });
+    const data = await res.json();
+    if (!res.ok) { err.textContent = data.error; return; }
+    await loadSys();
+    openPlan(data.name);
+  });
+
+  load();
+</script>

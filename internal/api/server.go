@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 
+	"pibod/internal/backup"
 	"pibod/internal/compose"
 	"pibod/internal/docker"
 	"pibod/internal/files"
@@ -24,6 +25,10 @@ type Deps struct {
 	Docker *docker.Docker
 	Stacks *compose.Stacks
 	Files  *files.FS
+	// Backups
+	CfgPath   string
+	Runner    *backup.Runner
+	SystemDir string
 }
 
 func New(auth *Auth, d Deps) http.Handler {
@@ -44,6 +49,7 @@ func New(auth *Auth, d Deps) http.Handler {
 	authed.HandleFunc("POST /api/docker/containers/{id}/{action}", da.action)
 	authed.HandleFunc("GET /api/docker/containers/{id}/logs", da.logs)
 	authed.HandleFunc("GET /api/docker/images", da.images)
+	authed.HandleFunc("GET /api/docker/volumes", da.volumes)
 	authed.HandleFunc("POST /api/docker/images/pull", da.pull)
 	authed.HandleFunc("POST /api/docker/images/prune", da.prune)
 	authed.HandleFunc("GET /api/stacks", sa.list)
@@ -55,6 +61,9 @@ func New(auth *Auth, d Deps) http.Handler {
 	authed.HandleFunc("POST /api/stacks/{name}/{action}", sa.run)
 	if d.Files != nil {
 		filesAPI{d.Files}.routes(authed)
+	}
+	if d.Runner != nil {
+		backupsAPI{d.CfgPath, d.Runner, d.SystemDir}.routes(authed)
 	}
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")

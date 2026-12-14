@@ -1,4 +1,9 @@
 # /etc/sudoers.d/pibod: explicit allow-list for the PiBod service. No blanket root.
-# Disk and Samba changes go through pibod-helper, which validates every argument and refuses the boot disk.
+# Disk, Samba and system-backup work goes through pibod-helper, which validates every argument
+# and refuses the boot disk.
 pibod ALL=(root) NOPASSWD: /usr/sbin/smartctl -a -j *
 pibod ALL=(root) NOPASSWD: /usr/local/lib/pibod/pibod-helper
+# restic runs as root so it can read Docker volumes. Repository secrets come via the
+# environment, never the command line. (pibod is in the docker group, which is root-equivalent already.)
+Defaults!/usr/bin/restic env_keep += "RESTIC_REPOSITORY RESTIC_PASSWORD RESTIC_CACHE_DIR AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION B2_ACCOUNT_ID B2_ACCOUNT_KEY RESTIC_REST_USERNAME RESTIC_REST_PASSWORD"
+pibod ALL=(root) NOPASSWD: /usr/bin/restic

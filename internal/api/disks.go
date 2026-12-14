@@ -14,20 +14,28 @@ import (
 
 const helperPath = "/usr/local/lib/pibod/pibod-helper"
 
-// runHelper calls the root helper through sudo (allow-listed in deploy/sudoers).
-func runHelper(ctx context.Context, timeout time.Duration, args ...string) error {
+// runHelperOut calls the root helper through sudo (allow-listed in deploy/sudoers) and returns
+// its stdout; on failure the error carries the helper's stderr.
+func runHelperOut(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "sudo", append([]string{"-n", helperPath}, args...)...).CombinedOutput()
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "sudo", append([]string{"-n", helperPath}, args...)...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		msg = strings.TrimPrefix(msg, "pibod: ")
+		msg := strings.TrimPrefix(strings.TrimSpace(stderr.String()), "pibod: ")
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("%s", msg)
+		return out, fmt.Errorf("%s", msg)
 	}
-	return nil
+	return out, nil
+}
+
+func runHelper(ctx context.Context, timeout time.Duration, args ...string) error {
+	_, err := runHelperOut(ctx, timeout, args...)
+	return err
 }
 
 func handleDisks(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +127,9 @@ func handleDiskMount(w http.ResponseWriter, r *http.Request) {
 	if !findFS(w, r, req.UUID) {
 		return
 	}
-	// shortcut: no system backup before fstab edits yet (fstab itself is copied by the helper); hook in when step 8 lands.
+	if req.Persist && !backupBeforeChange(w, r, "fstab") {
+		return
+	}
 	args := []string{"disk-mount", req.UUID, req.Name}
 	if req.Persist {
 		args = append(args, "--persist")
@@ -142,6 +152,9 @@ func handleDiskUnmount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !findFS(w, r, req.UUID) {
+		return
+	}
+	if req.Forget && !backupBeforeChange(w, r, "fstab") {
 		return
 	}
 	args := []string{"disk-unmount", req.UUID}
@@ -188,6 +201,9 @@ func handleDiskFormat(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Boot {
 		writeErr(w, http.StatusForbidden, "the boot device can't be changed from PiBod")
+		return
+	}
+	if !backupBeforeChange(w, r, "format") {
 		return
 	}
 	slog.Warn("disk format requested", "disk", req.Disk, "model", d.Model, "serial", d.Serial, "label", req.Label, "ip", clientIP(r))

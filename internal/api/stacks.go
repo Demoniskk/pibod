@@ -78,8 +78,12 @@ func (a stacksAPI) save(w http.ResponseWriter, r *http.Request, create bool) {
 		writeErr(w, http.StatusNotFound, "stack not found")
 		return
 	}
-	// shortcut: no system backup before compose save yet (a .bak is kept); hook in when step 8 lands.
-	err = a.s.Save(r.Context(), st)
+	err = a.s.Save(r.Context(), st, func() error {
+		if _, err := SystemBackup(r.Context(), "compose"); err != nil {
+			return errors.New("system backup before saving failed, nothing was changed: " + err.Error())
+		}
+		return nil
+	})
 	var ve *compose.ValidationError
 	if errors.As(err, &ve) {
 		w.Header().Set("Content-Type", "application/json")
