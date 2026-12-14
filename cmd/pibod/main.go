@@ -21,6 +21,7 @@ import (
 
 	"pibod/internal/api"
 	"pibod/internal/config"
+	"pibod/internal/disks"
 	"pibod/web"
 )
 
@@ -33,6 +34,13 @@ func main() {
 		err = serve(*cfgPath)
 	case "passwd":
 		err = passwd(*cfgPath)
+	case "helper":
+		// Root side of privileged operations, reached only via sudo + /usr/local/lib/pibod/pibod-helper.
+		if os.Geteuid() != 0 {
+			err = errors.New("helper must run as root")
+		} else {
+			err = disks.RunHelper(flag.Args()[1:])
+		}
 	case "version":
 		fmt.Println(api.Version)
 	default:

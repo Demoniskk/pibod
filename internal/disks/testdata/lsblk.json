@@ -1,0 +1,77 @@
+{
+   "blockdevices": [
+      {
+         "name": "sda",
+         "size": 8001563222016,
+         "type": "disk",
+         "fstype": null,
+         "mountpoint": null,
+         "uuid": null,
+         "model": "WDC WD80EZAZ-11TDBA0",
+         "serial": "7HKD03UF",
+         "tran": "usb",
+         "label": null,
+         "children": [
+            {
+               "name": "sda1",
+               "size": 8001562156544,
+               "type": "part",
+               "fstype": "ext4",
+               "mountpoint": "/mnt/data",
+               "uuid": "bfcda0e1-f966-4559-ba48-c40257e432b1",
+               "model": null,
+               "serial": null,
+               "tran": null,
+               "label": "data"
+            }
+         ]
+      },{
+         "name": "mmcblk0",
+         "size": 32044482560,
+         "type": "disk",
+         "fstype": null,
+         "mountpoint": null,
+         "uuid": null,
+         "model": null,
+         "serial": "0x44d5f404",
+         "tran": "mmc",
+         "label": null,
+         "children": [
+            {
+               "name": "mmcblk0p1",
+               "size": 134217728,
+               "type": "part",
+               "fstype": "vfat",
+               "mountpoint": "/boot/firmware",
+               "uuid": "1A86-151B",
+               "model": null,
+               "serial": null,
+               "tran": "mmc",
+               "label": null
+            },{
+               "name": "mmcblk0p2",
+               "size": 31909216256,
+               "type": "part",
+               "fstype": "ext4",
+               "mountpoint": "/",
+               "uuid": "df97c496-0bd0-4e72-87a5-cd607fe7b76c",
+               "model": null,
+               "serial": null,
+               "tran": "mmc",
+               "label": null
+            }
+         ]
+      },{
+         "name": "zram0",
+         "size": 4118806528,
+         "type": "disk",
+         "fstype": "swap",
+         "mountpoint": "[SWAP]",
+         "uuid": "51c0ac86-a0cb-4009-849d-7b86c32b92c4",
+         "model": null,
+         "serial": null,
+         "tran": null,
+         "label": null
+      }
+   ]
+}

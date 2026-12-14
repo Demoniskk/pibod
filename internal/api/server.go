@@ -19,6 +19,12 @@ func New(auth *Auth, static fs.FS) http.Handler {
 	authed.HandleFunc("POST /api/logout", auth.handleLogout)
 	authed.HandleFunc("GET /api/info", handleInfo)
 	authed.HandleFunc("GET /api/stats/stream", handleStatsStream)
+	authed.HandleFunc("GET /api/disks", handleDisks)
+	authed.HandleFunc("GET /api/disks/io/stream", handleDiskIO)
+	authed.HandleFunc("GET /api/disks/{name}/smart", handleDiskSmart)
+	authed.HandleFunc("POST /api/disks/mount", handleDiskMount)
+	authed.HandleFunc("POST /api/disks/unmount", handleDiskUnmount)
+	authed.HandleFunc("POST /api/disks/format", handleDiskFormat)
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

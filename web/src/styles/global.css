@@ -34,3 +34,16 @@ th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(-
 th { color: var(--muted); font-weight: 500; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 h2 { font-size: 1.05rem; margin: 1.4rem 0 .6rem; }
+.row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+.tag { display: inline-block; font-size: .75rem; padding: .05rem .45rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.tag.ok { color: var(--ok); border-color: var(--ok); }
+.tag.bad { color: var(--bad); border-color: var(--bad); }
+button.danger { color: var(--bad); border-color: var(--bad); }
+button.danger.primary { background: var(--bad); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--fg); max-width: 440px; width: calc(100% - 2rem); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+label.check { display: flex; gap: .5rem; align-items: center; }
+label.check input { width: auto; }
+.stack > * + * { margin-top: 1rem; }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Root helper for PiBod: the only privileged entry point the sudoers file allows.
+# All input validation and the boot-disk block live in `pibod helper` (internal/disks/helper.go).
+exec /usr/local/bin/pibod helper "$@"

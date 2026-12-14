@@ -77,6 +77,10 @@ fi
 chown root:pibod /etc/pibod/config.yaml
 chmod 0660 /etc/pibod/config.yaml
 
+echo "== root helper"
+install -d -m 0755 /usr/local/lib/pibod
+install -m 0755 -o root -g root "$HERE/pibod-helper" /usr/local/lib/pibod/pibod-helper
+
 echo "== sudoers allow-list"
 install -m 0440 "$HERE/sudoers" /etc/sudoers.d/pibod.tmp
 visudo -c -f /etc/sudoers.d/pibod.tmp

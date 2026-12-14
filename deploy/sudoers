@@ -1,3 +1,4 @@
-# /etc/sudoers.d/pibod — explicit allow-list for the PiBod service. No blanket root.
-# Grows per build step (mount/umount/mkfs/wipefs in step 4, pibod-helper in step 9).
+# /etc/sudoers.d/pibod: explicit allow-list for the PiBod service. No blanket root.
+# Disk and Samba changes go through pibod-helper, which validates every argument and refuses the boot disk.
 pibod ALL=(root) NOPASSWD: /usr/sbin/smartctl -a -j *
+pibod ALL=(root) NOPASSWD: /usr/local/lib/pibod/pibod-helper
