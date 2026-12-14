@@ -18,6 +18,7 @@ func New(auth *Auth, static fs.FS) http.Handler {
 	authed := http.NewServeMux()
 	authed.HandleFunc("POST /api/logout", auth.handleLogout)
 	authed.HandleFunc("GET /api/info", handleInfo)
+	authed.HandleFunc("GET /api/stats/stream", handleStatsStream)
 	authed.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not found")
 	})

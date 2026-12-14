@@ -2,15 +2,60 @@
 import Layout from '../layouts/Layout.astro';
 ---
 <Layout title="Overview">
-  <h1 style="margin-top:0">Overview</h1>
-  <div class="grid">
-    <div class="card"><div class="muted">Host</div><div id="host">…</div></div>
-    <div class="card"><div class="muted">Version</div><div id="version">…</div></div>
+  <h1 style="margin-top:0">Overview <span id="host" class="muted" style="font-size:1rem;font-weight:400"></span></h1>
+  <div id="throttle" class="card warn" role="alert" hidden></div>
+  <div class="grid" style="margin-top:1rem">
+    <div class="card"><div class="muted">CPU</div><div class="big" id="cpu">…</div><div id="cores"></div></div>
+    <div class="card"><div class="muted">Memory</div><div class="big" id="mem">…</div><div class="bar"><span id="membar"></span></div><div class="muted" id="swap"></div></div>
+    <div class="card"><div class="muted">SoC temperature</div><div class="big" id="temp">…</div><div class="muted" id="thr"></div></div>
+    <div class="card"><div class="muted">Load / uptime</div><div class="big" id="load">…</div><div class="muted" id="uptime"></div></div>
   </div>
+  <h2>Network</h2>
+  <div class="card" style="padding:0 .5rem">
+    <table>
+      <thead><tr><th>Interface</th><th class="num">↓ now</th><th class="num">↑ now</th><th class="num">↓ total</th><th class="num">↑ total</th></tr></thead>
+      <tbody id="net"></tbody>
+    </table>
+  </div>
+  <p class="muted" id="status" style="font-size:.85rem"></p>
 </Layout>
 <script>
   import { api } from '../lib/api';
-  const info = await api<{ hostname: string; version: string }>('/api/info');
-  document.getElementById('host')!.textContent = info.hostname;
-  document.getElementById('version')!.textContent = info.version;
+  import { bytes, duration } from '../lib/format';
+
+  type Snap = {
+    cpu: number; cores: number[] | null; load: number[]; uptime_sec: number;
+    mem_total: number; mem_used: number; swap_total: number; swap_used: number;
+    temp_c: number | null;
+    throttled: null | Record<string, boolean | string>;
+    net: { iface: string; rx_bps: number; tx_bps: number; rx_total: number; tx_total: number }[] | null;
+  };
+  const $ = (id: string) => document.getElementById(id)!;
+
+  api<{ hostname: string; version: string }>('/api/info').then((i) => ($('host').textContent = `${i.hostname} · ${i.version}`));
+
+  function render(s: Snap) {
+    $('cpu').textContent = `${s.cpu.toFixed(0)}%`;
+    $('cores').innerHTML = (s.cores ?? []).map((c) => `<div class="bar" title="${c.toFixed(0)}%"><span style="width:${c}%"></span></div>`).join('');
+    $('mem').textContent = `${bytes(s.mem_used)} / ${bytes(s.mem_total)}`;
+    ($('membar') as HTMLElement).style.width = `${(100 * s.mem_used) / s.mem_total}%`;
+    $('swap').textContent = s.swap_total ? `Swap ${bytes(s.swap_used)} / ${bytes(s.swap_total)}` : 'No swap';
+    $('temp').textContent = s.temp_c == null ? 'n/a' : `${s.temp_c.toFixed(1)} °C`;
+    $('load').textContent = s.load.map((l) => l.toFixed(2)).join(' ');
+    $('uptime').textContent = `up ${duration(s.uptime_sec)}`;
+
+    const t = s.throttled;
+    const now = t ? [t.under_voltage && 'under-voltage', t.throttled && 'throttled', t.freq_capped && 'frequency capped', t.soft_temp_limit && 'soft temperature limit'].filter(Boolean) : [];
+    const past = t ? [t.under_voltage_occurred && 'under-voltage', t.throttled_occurred && 'throttling', t.freq_capped_occurred && 'frequency capping', t.soft_temp_limit_occurred && 'soft temperature limit'].filter(Boolean) : [];
+    $('throttle').hidden = now.length === 0;
+    $('throttle').textContent = `Right now: ${now.join(', ')}. Check the power supply and cooling.`;
+    $('thr').textContent = !t ? 'Throttle status unavailable' : past.length ? `Since boot: ${past.join(', ')}` : 'No throttling since boot';
+
+    $('net').innerHTML = (s.net ?? []).map((n) =>
+      `<tr><td>${n.iface}</td><td class="num">${bytes(n.rx_bps)}/s</td><td class="num">${bytes(n.tx_bps)}/s</td><td class="num">${bytes(n.rx_total)}</td><td class="num">${bytes(n.tx_total)}</td></tr>`).join('');
+  }
+
+  const es = new EventSource('/api/stats/stream');
+  es.onmessage = (e) => { render(JSON.parse(e.data)); $('status').textContent = ''; };
+  es.onerror = () => { $('status').textContent = 'Live updates paused, reconnecting…'; };
 </script>
