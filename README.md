@@ -2,6 +2,8 @@
 
 A small, local-only NAS dashboard for a Raspberry Pi running DietPi. One Go binary serves an embedded Astro UI and a JSON API. Samba does the file sharing, Docker runs containers, restic makes backups. PiBod is the glue and the UI. There is no Node runtime, database or reverse proxy on the Pi.
 
+**Why "PiBod"?** *Pi* is for the Raspberry Pi. *Bod* is Norwegian for a storage shed, the little room where you keep your stuff. PiBod is a storage shed on a Raspberry Pi.
+
 Open it at `http://<pi-address>/`, using the Pi's IP or hostname.
 
 | Page | What it does |
