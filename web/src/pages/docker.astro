@@ -62,7 +62,7 @@ import Layout from '../layouts/Layout.astro';
       return `<tr>
         <td><a href="#" data-a="logs" data-id="${c.id}" data-name="${esc(c.name)}">${esc(c.name)}</a>${c.project ? ` <span class="muted">${esc(c.project)}</span>` : ''}</td>
         <td>${stateTag}<div class="muted" style="font-size:.8rem">${esc(c.status)}</div></td>
-        <td class="muted">${esc(c.image)}</td>
+        <td class="muted"><div class="trunc" title="${esc(c.image)}">${esc(c.image)}</div></td>
         <td class="muted">${c.ports.map(esc).join('<br>')}</td>
         <td class="num">${run && s ? `${s.cpu.toFixed(1)}%` : ''}</td>
         <td class="num">${run && s ? (s.mem_limit ? bytes(s.mem_used) : '<span class="muted" title="Memory cgroup off: reboot after install.sh">n/a</span>') : ''}</td>
@@ -80,7 +80,7 @@ import Layout from '../layouts/Layout.astro';
   async function loadImgs() {
     try {
       const imgs = await api<Img[]>('/api/docker/images');
-      $('imgs').innerHTML = imgs.map((i) => `<tr><td>${i.tags.length ? i.tags.map(esc).join('<br>') : '<span class="muted">&lt;none&gt;</span>'}</td>
+      $('imgs').innerHTML = imgs.map((i) => `<tr><td>${i.tags.length ? i.tags.map((t) => `<div class="trunc" style="max-width:24rem" title="${esc(t)}">${esc(t)}</div>`).join('') : '<span class="muted">&lt;none&gt;</span>'}</td>
         <td class="muted">${esc(i.id)}</td><td class="num">${bytes(i.size)}</td><td class="num">${i.in_use || ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No images</td></tr>';
     } catch (e) { err.textContent = (e as Error).message; }
   }
