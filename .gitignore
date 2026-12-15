@@ -11,3 +11,9 @@ config.yaml
 .env.*
 # logs
 *.log
+
+# Claude Code files: local only, never pushed
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
