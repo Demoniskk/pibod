@@ -66,6 +66,10 @@ func (d *Docker) List(ctx context.Context) ([]Container, error) {
 		}
 		slices.Sort(c.Ports)
 		c.Ports = slices.Compact(c.Ports) // IPv4 and IPv6 bindings show up twice
+		// host network has no mappings: every port it opens is on the Pi itself
+		if s.HostConfig.NetworkMode == "host" {
+			c.Ports = []string{"host network"}
+		}
 		out = append(out, c)
 	}
 	slices.SortFunc(out, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
