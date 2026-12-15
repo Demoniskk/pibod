@@ -6,6 +6,8 @@ A small, local-only NAS dashboard for a Raspberry Pi running DietPi. One Go bina
 
 Open it at `http://<pi-address>/`, using the Pi's IP or hostname.
 
+> **Status: pre-alpha.** PiBod is a personal project that has run on one Raspberry Pi. It has not had an outside security review. It manages Docker, disks and Samba with root rights, so keep it on your local network: never expose it to the internet. Use it at your own risk.
+
 | Page | What it does |
 |---|---|
 | **Overview** | Live CPU per core, load, RAM/swap, SoC temperature, throttling/undervoltage, network per interface; last backup per job (red when overdue) |
@@ -113,3 +115,7 @@ deploy/            install.sh, systemd unit, sudoers, helper wrapper
 - Symlinks with absolute targets inside the data folders show as broken in the file browser (`os.Root` refuses them). Relative symlinks work.
 - Moving files between two different data disks isn't supported.
 - restic over SFTP uses root's SSH keys on the Pi.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
