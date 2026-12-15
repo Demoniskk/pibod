@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -16,6 +17,19 @@ func (a dockerAPI) containers(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "docker: "+err.Error())
 		return
+	}
+	for i, c := range cs {
+		if !c.HostNetwork || c.State != "running" {
+			continue
+		}
+		// Docker knows no ports for host-network containers; the root helper reads them from /proc.
+		var ports []int
+		if out, err := runHelperOut(r.Context(), 5*time.Second, "container-ports", c.ID); err == nil && json.Unmarshal(out, &ports) == nil && len(ports) > 0 {
+			cs[i].Ports = cs[i].Ports[:0]
+			for _, p := range ports {
+				cs[i].Ports = append(cs[i].Ports, strconv.Itoa(p)+"/tcp (host)")
+			}
+		}
 	}
 	writeJSON(w, cs)
 }

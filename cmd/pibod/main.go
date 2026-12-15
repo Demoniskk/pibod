@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -194,6 +195,13 @@ func helper(cfgPath string, args []string) error {
 			}
 		}
 		return nil
+	}
+	if len(args) == 2 && args[0] == "container-ports" {
+		ports, err := docker.HostPorts(args[1])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(ports)
 	}
 	return disks.RunHelper(args)
 }

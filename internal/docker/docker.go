@@ -43,6 +43,8 @@ type Container struct {
 	Created int64    `json:"created"`
 	Ports   []string `json:"ports"`
 	Project string   `json:"project,omitempty"` // compose project
+
+	HostNetwork bool `json:"-"` // ports come from HostPorts, not from Docker
 }
 
 func (d *Docker) List(ctx context.Context) ([]Container, error) {
@@ -68,7 +70,7 @@ func (d *Docker) List(ctx context.Context) ([]Container, error) {
 		c.Ports = slices.Compact(c.Ports) // IPv4 and IPv6 bindings show up twice
 		// host network has no mappings: every port it opens is on the Pi itself
 		if s.HostConfig.NetworkMode == "host" {
-			c.Ports = []string{"host network"}
+			c.Ports, c.HostNetwork = []string{"host network"}, true
 		}
 		out = append(out, c)
 	}
